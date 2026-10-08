@@ -135,6 +135,43 @@ def bind_entry_paste_shortcuts(dialog: tk.Misc, entry: tk.Entry) -> None:
     entry.bind("<Button-3>", show_context_menu)
 
 
+def bind_text_paste_shortcuts(dialog: tk.Misc, text_widget: tk.Text) -> None:
+    """Аналог bind_entry_paste_shortcuts для многострочного поля tk.Text."""
+    def paste_from_clipboard(_event: tk.Event | None = None) -> str:
+        text_widget.focus_set()
+        try:
+            clip = dialog.clipboard_get()
+        except tk.TclError:
+            return "break"
+        try:
+            text_widget.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+        text_widget.insert(tk.INSERT, clip)
+        return "break"
+
+    def show_context_menu(event: tk.Event) -> None:
+        menu = tk.Menu(dialog, tearoff=0, bg=UI["card"], fg=UI["text"], activebackground=UI["accent_primary"])
+        menu.add_command(label="Вставить", command=lambda: paste_from_clipboard(None))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def on_control_keypress_paste(event: tk.Event):
+        if not (event.state & 0x0004):
+            return None
+        ks = event.keysym
+        if ks in ("v", "V", "Cyrillic_em", "Cyrillic_EM"):
+            return paste_from_clipboard(event)
+        if platform.system() == "Windows" and getattr(event, "keycode", 0) == 86:
+            return paste_from_clipboard(event)
+        return None
+
+    text_widget.bind("<Control-KeyPress>", on_control_keypress_paste)
+    text_widget.bind("<Button-3>", show_context_menu)
+
+
 def collect_files_with_extensions_recursive(folder_path: str, extensions: set[str]) -> list[str]:
     matched: list[str] = []
     for current_dir, _sub_dirs, files in os.walk(folder_path):

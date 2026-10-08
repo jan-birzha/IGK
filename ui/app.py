@@ -15,9 +15,10 @@ from excel_module import (
     run_insert_to_rdo,
     run_name_array,
     run_name_pick_folder_and_list,
+    run_podryad_select_folder_and_list,
 )
 
-from igk_module import run_igk, run_igk_array
+from igk_module import run_igk, run_igk_array, run_rename_files_cleanup
 from ui.widgets import (ModernNeonCardButton, build_dzo_rdo_table_section, build_filename_section)
 
 
@@ -194,6 +195,88 @@ class IGKNameApp:
     def _build_dzo_page(self, parent: tk.Widget) -> None:
         self._build_header_section(parent, "Работа с одним пакетом ДЗО", "Инструменты для обработки пакетов ДЗО")
 
+        # Вкладки раздела ДЗО: «Подряд/Соб. расходы/Прибыль» и «ФОТ»
+        tabs_bar = tk.Frame(parent, bg=UI["bg_main"])
+        tabs_bar.pack(fill=tk.X, pady=(0, 2))
+        tk.Frame(parent, height=1, bg=UI["border"]).pack(fill=tk.X, pady=(0, 4))
+
+        tabs_content = tk.Frame(parent, bg=UI["bg_main"])
+        tabs_content.pack(fill=tk.BOTH, expand=True)
+
+        self.dzo_tab_buttons: list[tk.Button] = []
+        self.dzo_tab_frames: list[tk.Frame] = []
+
+        tab_podryad = tk.Frame(tabs_content, bg=UI["bg_main"])
+        tab_fot = tk.Frame(tabs_content, bg=UI["bg_main"])
+        for index, (title, frame) in enumerate((("Подряд/Соб. расходы/Прибыль", tab_podryad), ("ФОТ", tab_fot))):
+            btn = tk.Button(
+                tabs_bar,
+                text=title,
+                font=("Segoe UI", 9, "bold"),
+                bg=UI["bg_main"],
+                fg=UI["muted"],
+                activebackground=UI["card_hover"],
+                activeforeground=UI["text"],
+                relief=tk.FLAT,
+                padx=16,
+                pady=6,
+                cursor="hand2",
+                command=lambda i=index: self._show_dzo_tab(i),
+            )
+            btn.pack(side=tk.LEFT, padx=(0, 4))
+            self.dzo_tab_buttons.append(btn)
+            self.dzo_tab_frames.append(frame)
+
+        self._build_dzo_podryad_tab(tab_podryad)
+        self._build_dzo_fot_tab(tab_fot)
+        self._show_dzo_tab(0)
+
+    def _show_dzo_tab(self, index: int) -> None:
+        for i, frame in enumerate(self.dzo_tab_frames):
+            if i == index:
+                frame.pack(fill=tk.BOTH, expand=True)
+                self.dzo_tab_buttons[i].config(bg=UI["card"], fg=UI["accent_primary"])
+            else:
+                frame.pack_forget()
+                self.dzo_tab_buttons[i].config(bg=UI["bg_main"], fg=UI["muted"])
+
+    def _build_dzo_bottom_cards(self, parent: tk.Widget, tree_getter: Callable[[], ttk.Treeview],
+                                with_view: bool) -> None:
+        # Нижний блок кнопок закрепляем у нижнего края ДО таблицы, чтобы он
+        # никогда не выходил за пределы окна (таблица занимает оставшееся место).
+        bottom_cards = tk.Frame(parent, bg=UI["bg_main"])
+        bottom_cards.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+
+        # Кнопка 3: Перенести список в РДО (Excel)
+        ModernNeonCardButton(
+            bottom_cards,
+            text="Перенести список в РДО (Excel)",
+            subtitle="Экспортировать сопоставленные данные в Excel",
+            icon="📊",
+            command=lambda: self._launch(
+                lambda p: run_dzo_insert_to_rdo(p, tree_getter(), with_view=with_view)
+            ),
+        ).pack(fill=tk.X, pady=(0, 4))
+
+        # Кнопка 4: Конвертация excel в xml
+        ModernNeonCardButton(
+            bottom_cards,
+            text="Конвертация excel в xml",
+            subtitle="Преобразовать выбранный Excel файл в формат XML",
+            icon="⚙",
+            command=lambda: self._launch(lambda p: run_convert_excel_to_xml(p, with_view_codes=with_view)),
+        ).pack(fill=tk.X, pady=(0, 4))
+
+        # Кнопка 5: Удаление файлов PDF
+        ModernNeonCardButton(
+            bottom_cards,
+            text="Удаление файлов PDF",
+            subtitle="Удалить PDF из папки, которых нет в списке Excel",
+            icon="🗑",
+            command=lambda: self._launch(run_delete_unlisted_pdfs),
+        ).pack(fill=tk.X)
+
+    def _build_dzo_fot_tab(self, parent: tk.Widget) -> None:
         top_cards = tk.Frame(parent, bg=UI["bg_main"])
         top_cards.pack(fill=tk.X, pady=(4, 2))
 
@@ -217,42 +300,67 @@ class IGKNameApp:
             ),
         ).pack(fill=tk.X, pady=(0, 4))
 
-        # Нижний блок кнопок закрепляем у нижнего края ДО таблицы, чтобы он
-        # никогда не выходил за пределы окна (таблица занимает оставшееся место).
-        bottom_cards = tk.Frame(parent, bg=UI["bg_main"])
-        bottom_cards.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        self._build_dzo_bottom_cards(parent, lambda: self.dzo_tree, with_view=False)
 
         # Раздел с названием "РДО" (Таблица)
-        self.dzo_tree = build_dzo_rdo_table_section(parent)
+        self.dzo_tree = build_dzo_rdo_table_section(parent, (
+            ("col_b", "Номер", 100, "center"),
+            ("col_a", "Дата", 100, "center"),
+            ("col_d", "Сумма", 110, "e"),
+            ("col_m", "Сумма к оплате", 120, "e"),
+            ("filename", "Наименование файла", 320, "w"),
+        ))
 
-        # Кнопка 3: Перенести список в РДО (Excel)
+    def _build_dzo_podryad_tab(self, parent: tk.Widget) -> None:
+        top_cards = tk.Frame(parent, bg=UI["bg_main"])
+        top_cards.pack(fill=tk.X, pady=(4, 2))
+
+        first_row = tk.Frame(top_cards, bg=UI["bg_main"])
+        first_row.pack(fill=tk.X, pady=(0, 4))
+
+        # Кнопка 1: Вставка ИГК в файлы
         ModernNeonCardButton(
-            bottom_cards,
-            text="Перенести список в РДО (Excel)",
-            subtitle="Экспортировать сопоставленные данные в Excel",
-            icon="📊",
+            first_row,
+            text="Вставка ИГК в файлы",
+            subtitle="Добавить ИГК в PDF, JPEG, PNG",
+            icon="📄",
+            command=lambda: self._launch(run_igk),
+            width=320,
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        # Кнопка справа: Корректировка наименования файлов
+        ModernNeonCardButton(
+            first_row,
+            text="Корректировка наименования файлов",
+            subtitle="Заменить спецсимволы в именах файлов",
+            icon="✏",
+            command=lambda: self._launch(run_rename_files_cleanup),
+            width=382,
+            title_font=("Segoe UI", 9, "bold"),
+        ).pack(side=tk.LEFT)
+
+        # Кнопка 2: Выбор папки для РДО (как во вкладке «Работа с одним пакетом»)
+        ModernNeonCardButton(
+            top_cards,
+            text="Выбор папки для РДО",
+            subtitle="Загрузить список всех файлов из директории в таблицу ниже",
+            icon="📁",
             command=lambda: self._launch(
-                lambda p: run_dzo_insert_to_rdo(p, self.dzo_tree)
+                lambda p: run_podryad_select_folder_and_list(p, self.podryad_tree)
             ),
         ).pack(fill=tk.X, pady=(0, 4))
 
-        # Кнопка 4: Конвертация excel в xml
-        ModernNeonCardButton(
-            bottom_cards,
-            text="Конвертация excel в xml",
-            subtitle="Преобразовать выбранный Excel файл в формат XML",
-            icon="⚙",
-            command=lambda: self._launch(run_convert_excel_to_xml),
-        ).pack(fill=tk.X, pady=(0, 4))
+        self._build_dzo_bottom_cards(parent, lambda: self.podryad_tree, with_view=True)
 
-        # Кнопка 5: Удаление файлов PDF
-        ModernNeonCardButton(
-            bottom_cards,
-            text="Удаление файлов PDF",
-            subtitle="Удалить PDF из папки, которых нет в списке Excel",
-            icon="🗑",
-            command=lambda: self._launch(run_delete_unlisted_pdfs),
-        ).pack(fill=tk.X)
+        # Раздел с названием "РДО" (Таблица)
+        self.podryad_tree = build_dzo_rdo_table_section(parent, (
+            ("view", "Вид", 140, "w"),
+            ("col_b", "Номер", 100, "center"),
+            ("col_a", "Дата", 100, "center"),
+            ("col_d", "Сумма", 110, "e"),
+            ("col_m", "Сумма к оплате", 120, "e"),
+            ("filename", "Наименование файла", 320, "w"),
+        ))
 
     def _launch(self, handler: Callable[[tk.Misc | None], None]) -> None:
         self.root.withdraw()

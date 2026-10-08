@@ -1,0 +1,40 @@
+﻿<?xml version="1.0" encoding="UTF-8"?><self:TSE_0401060_D07 xmlns:self="http://www.roskazna.ru/eb/domain/TSE_0401060_D07/formular" metaType="formular" Version="9.0"><BasicRequisites_DocNum>1</BasicRequisites_DocNum>
+<BasicRequisites_DocDate>2026-01-19</BasicRequisites_DocDate>
+<BasicRequisites_PaySum>1.00</BasicRequisites_PaySum>
+<BasicRequisites_PayView code="0" value="Пусто"/><AdditionalInfo_OperType>01</AdditionalInfo_OperType>
+<AdditionalInfo_PayOrder>5</AdditionalInfo_PayOrder>
+<PayerAndRecipient_Payer_INN>7718277717</PayerAndRecipient_Payer_INN>
+<PayerAndRecipient_Payer_KPP>771801001</PayerAndRecipient_Payer_KPP>
+<PayerAndRecipient_Payer_Code>450ZZ4L5</PayerAndRecipient_Payer_Code>
+<PayerAndRecipient_Payer_PersonalAcc>711ZZ4L5001</PayerAndRecipient_Payer_PersonalAcc>
+<PayerAndRecipient_Payer_Name>УФК ПО Г. МОСКВЕ (ООО "РТК - СР")</PayerAndRecipient_Payer_Name>
+<PayerAndRecipient_Payer_CheckAcc>03215643000000017301</PayerAndRecipient_Payer_CheckAcc>
+<PayerAndRecipient_Payer_BIK>004525988</PayerAndRecipient_Payer_BIK>
+<PayerAndRecipient_Payer_BankName>ОКЦ № 1 ГУ Банка России по ЦФО//УФК ПО Г. МОСКВЕ, г Москва</PayerAndRecipient_Payer_BankName>
+<PayerAndRecipient_Payer_CorrAcc>40102810545370000003</PayerAndRecipient_Payer_CorrAcc>
+<PayerAndRecipient_Recip_INN>7718277717</PayerAndRecipient_Recip_INN>
+<PayerAndRecipient_Recip_KPP>771801001</PayerAndRecipient_Recip_KPP>
+<PayerAndRecipient_Recip_Code>450ZZ4L5</PayerAndRecipient_Recip_Code>
+<PayerAndRecipient_Recip_Name>ООО "РТК - СР"</PayerAndRecipient_Recip_Name>
+<PayerAndRecipient_Recip_CheckAcc>40702810903800090322</PayerAndRecipient_Recip_CheckAcc>
+<PayerAndRecipient_Recip_BIK>044525187</PayerAndRecipient_Recip_BIK>
+<PayerAndRecipient_Recip_BankName>Банк ВТБ (ПАО)</PayerAndRecipient_Recip_BankName>
+<PayerAndRecipient_Recip_CorrAcc>30101810700000000187</PayerAndRecipient_Recip_CorrAcc>
+<TAX_UIN>17710474375230000970</TAX_UIN>
+<TranscriptPP_TransuseSign>false</TranscriptPP_TransuseSign>
+<TranscriptPP_ReturnSign>false</TranscriptPP_ReturnSign>
+<TSE_Tab0401060><TSE_Tab0401060_ITEM><ContractID>17710474375230000970</ContractID>
+<NumPP>1</NumPP>
+<ViewC value="Государственный контракт" code="5"/><DocDate>2025-04-28</DocDate>
+<DocNum>01/25/2196/25</DocNum>
+<CodeObjectPayer>9100</CodeObjectPayer>
+<DetCodeObjectPayer>9100001</DetCodeObjectPayer>
+<Sum>0.00</Sum>
+<SumNDS>0.00</SumNDS>
+<AnalyticCodePay>25017770</AnalyticCodePay>
+</TSE_Tab0401060_ITEM></TSE_Tab0401060><BPR>false</BPR>
+<RegistryDocsBaseAttechmentSix_RDOuseSign>false</RegistryDocsBaseAttechmentSix_RDOuseSign>
+<TranscriptPP_PayPurpose>(711ZZ4L5001;9100001) част.возмещ.ранее понес.затрат на выпл.персоналу (ЗП )НДС 0.00</TranscriptPP_PayPurpose>
+<SumKBKTotal>1.00</SumKBKTotal>
+<SumNDSTotal>0.00</SumNDSTotal>
+</self:TSE_0401060_D07>

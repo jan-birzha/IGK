@@ -10,10 +10,10 @@ from typing import Any
 from config import (
     DATA_START_ROW, DEFAULT_FILENAME_COL, DEFAULT_TOTAL_COL, EXCEL_EXTENSIONS,
     L6_L7_FIELDS, L_COLUMN, MANUAL_ROW15_COLS, MANUAL_ROW15_FIELDS, R_COLUMN,
-    UI, XL_CALCULATION_MANUAL, XL_SHIFT_DOWN, XL_TEXT_FORMAT
+    RDO_HEADER_FIELDS, UI, XL_CALCULATION_MANUAL, XL_SHIFT_DOWN, XL_TEXT_FORMAT
 )
 from utils import (
-    bind_entry_paste_shortcuts, collect_files_with_extensions_recursive,
+    bind_entry_paste_shortcuts, bind_text_paste_shortcuts, collect_files_with_extensions_recursive,
     dialog_parent, prepare_modal_dialog, show_modal_dialog
 )
 
@@ -310,18 +310,57 @@ def _apply_l6_l7(ws, l6_value: str, l7_value: str) -> None:
         _set_cell_display_value(ws, 7, L_COLUMN, l7_value)
 
 
+_RU_MONTHS_GENITIVE = (
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+)
+XL_H_ALIGN_CENTER = -4108
+
+
+def _parse_ru_date(text: str) -> dt.date | None:
+    try:
+        return dt.datetime.strptime(text.strip(), "%d.%m.%Y").date()
+    except ValueError:
+        return None
+
+
+def _format_rdo_date_words(date_value: dt.date) -> str:
+    """30.12.2025 -> 'от "30" декабря 2025 г.', 05.10.2026 -> 'от "5" октября 2026 г.'"""
+    return f'от "{date_value.day}" {_RU_MONTHS_GENITIVE[date_value.month - 1]} {date_value.year} г.'
+
+
+def _apply_rdo_header_fields(ws, rdo_num: str, rdo_date: str, participant: str) -> None:
+    """Номер РДО -> F2:H2, Дата РДО -> L4 и A4:J4 (по центру), участник -> E6:I7."""
+    if rdo_num:
+        _set_cell_display_value(ws, 2, 6, rdo_num)
+    date_value = _parse_ru_date(rdo_date) if rdo_date else None
+    if date_value is not None:
+        _set_cell_display_value(ws, 4, L_COLUMN, date_value.strftime("%d.%m.%Y"))
+        _set_cell_display_value(ws, 4, 1, _format_rdo_date_words(date_value))
+        for col in (1, L_COLUMN):
+            try:
+                _cell_target_range(ws.Cells(4, col)).HorizontalAlignment = XL_H_ALIGN_CENTER
+            except Exception:
+                pass
+    if participant:
+        _set_cell_display_value(ws, 6, 5, participant)
+
+
 def name_ask_manual_combined(
         parent: tk.Misc | None,
         title: str,
         fields: tuple[tuple[int, str, str], ...],
         include_l6l7: bool,
+        extra_fields: tuple[tuple[str, str, str], ...] = (),
 ) -> dict:
     result: dict[Any, str] = {col: "" for col, _, _ in fields}
     if include_l6l7:
         result["L6"] = ""
         result["L7"] = ""
+    for key, _label, _prompt in extra_fields:
+        result[key] = ""
 
-    if not fields and not include_l6l7:
+    if not fields and not include_l6l7 and not extra_fields:
         return result
 
     dialog = prepare_modal_dialog(parent, title)
@@ -392,6 +431,36 @@ def name_ask_manual_combined(
             bind_entry_paste_shortcuts(dialog, entry)
             entries[key] = entry
 
+    if extra_fields:
+        if fields or include_l6l7:
+            sep = tk.Frame(dialog, height=1, bg=UI["border"])
+            sep.pack(fill=tk.X, padx=20, pady=(8, 4))
+        for key, cell_label, prompt in extra_fields:
+            frame = tk.Frame(dialog, bg=UI["bg_main"])
+            frame.pack(fill=tk.X, padx=20, pady=4)
+            tk.Label(
+                frame,
+                text=f"{cell_label}:",
+                background=UI["bg_main"],
+                foreground=UI["text"],
+                font=("Segoe UI", 9, "bold"),
+            ).pack(anchor="w")
+            tk.Label(
+                frame,
+                text=prompt,
+                background=UI["bg_main"],
+                foreground=UI["muted"],
+                font=UI["font_footer"],
+                wraplength=400,
+                justify=tk.LEFT
+            ).pack(anchor="w")
+            entry = tk.Entry(frame, width=50, exportselection=False, font=("Segoe UI", 10), bg=UI["card"],
+                             fg=UI["text"], insertbackground=UI["text"], highlightthickness=1,
+                             highlightcolor=UI["accent_primary"], highlightbackground=UI["border"], relief=tk.FLAT)
+            entry.pack(fill=tk.X, pady=(4, 0))
+            bind_entry_paste_shortcuts(dialog, entry)
+            entries[key] = entry
+
     if entries:
         next(iter(entries.values())).focus_set()
 
@@ -399,6 +468,13 @@ def name_ask_manual_combined(
     btn_frame.pack(pady=(16, 16))
 
     def on_ok() -> None:
+        rdo_date_entry = entries.get("RDO_DATE")
+        if rdo_date_entry is not None:
+            rdo_date_text = rdo_date_entry.get().strip()
+            if rdo_date_text and _parse_ru_date(rdo_date_text) is None:
+                messagebox.showwarning("Внимание", "Поле «Дата РДО» должно быть в формате ДД.ММ.ГГГГ.", parent=dialog)
+                rdo_date_entry.focus_set()
+                return
         for key, entry in entries.items():
             result[key] = entry.get().strip()
         dialog.destroy()
@@ -746,12 +822,17 @@ def _format_excel_date(val: object) -> str:
     return text
 
 
-def read_dzo_excel_data(excel_path: str) -> list[tuple[str, str, str]]:
+def _format_dzo_sum(is_num: bool, float_val: float, raw: object) -> str:
+    return f"{float_val:,.2f}".replace(",", " ").replace(".", ",") if is_num else _cell_text(raw)
+
+
+def read_dzo_excel_data(excel_path: str) -> list[tuple[str, str, str, str]]:
     """
     Читает Excel файл (.xlsx, .xlsm, .xls) начиная со 2-й строки.
     Останавливается, если в столбцах A, B, C встречаются пустые ячейки.
     ИГНОРИРУЕТ строки, если значение в столбце I не начинается строго с '40817'.
-    Возвращает список кортежей с форматированными данными: (Col_A_Date, Col_B_Text, Col_D_Num).
+    Возвращает список кортежей с форматированными данными:
+    (Col_A_Date, Col_B_Text, Col_D_Num, Col_M_Num — «Сумма к оплате»).
     """
     ext = os.path.splitext(excel_path)[1].lower()
     result = []
@@ -803,7 +884,12 @@ def read_dzo_excel_data(excel_path: str) -> list[tuple[str, str, str]]:
                 is_num, float_d = _is_numeric_value(val_d)
                 formatted_d = f"{float_d:,.2f}".replace(",", " ").replace(".", ",") if is_num else _cell_text(val_d)
 
-                result.append((formatted_a, formatted_b, formatted_d))
+                # Форматирование Столбца M («Сумма к оплате»)
+                val_m = ws.cell_value(row, 12) if ws.ncols > 12 else ""
+                is_num_m, float_m = _is_numeric_value(val_m)
+                formatted_m = _format_dzo_sum(is_num_m, float_m, val_m)
+
+                result.append((formatted_a, formatted_b, formatted_d, formatted_m))
 
             row += 1
 
@@ -846,7 +932,12 @@ def read_dzo_excel_data(excel_path: str) -> list[tuple[str, str, str]]:
             is_num, float_d = _is_numeric_value(val_d)
             formatted_d = f"{float_d:,.2f}".replace(",", " ").replace(".", ",") if is_num else _cell_text(val_d)
 
-            result.append((formatted_a, formatted_b, formatted_d))
+            # Форматирование Столбца M («Сумма к оплате»)
+            val_m = ws.cell(row=row, column=13).value
+            is_num_m, float_m = _is_numeric_value(val_m)
+            formatted_m = _format_dzo_sum(is_num_m, float_m, val_m)
+
+            result.append((formatted_a, formatted_b, formatted_d, formatted_m))
 
         row += 1
 
@@ -860,11 +951,13 @@ def extract_match_tokens(filename: str) -> list[str]:
     return [token.strip() for token in name_without_ext.split(" ") if token.strip()]
 
 
-def match_dzo_data(excel_rows: list[tuple[str, str, str]], filenames: list[str]) -> list[tuple[str, str, str, str]]:
+def match_dzo_data(
+        excel_rows: list[tuple[str, str, str, str]], filenames: list[str]
+) -> list[tuple[str, str, str, str, str]]:
     """
     Сопоставляет данные из Excel с именами файлов по совпадению столбца B
     и любой из частей имени файла (разделённых пробелом).
-    Возвращает список строк таблицы вида: (A, B, D, Filename)
+    Возвращает список строк таблицы вида: (A, B, D, M, Filename)
     """
     matched = []
     for filename in filenames:
@@ -876,8 +969,41 @@ def match_dzo_data(excel_rows: list[tuple[str, str, str]], filenames: list[str])
                 found_row = row
                 break
         if found_row:
-            matched.append((found_row[0], found_row[1], found_row[2], filename))
+            matched.append((found_row[0], found_row[1], found_row[2], found_row[3], filename))
     return matched
+
+
+def _insert_tree_row(tree: ttk.Treeview, values_by_column: dict[str, str]) -> None:
+    """Вставляет строку в Treeview, раскладывая значения по идентификаторам столбцов."""
+    values = [values_by_column.get(col_id, "") for col_id in tree["columns"]]
+    tree.insert("", tk.END, values=values)
+
+
+def _tree_cell(tree: ttk.Treeview, item: str, column: str) -> str:
+    if column not in tree["columns"]:
+        return ""
+    return str(tree.set(item, column))
+
+
+def run_podryad_select_folder_and_list(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
+    """
+    Обработчик кнопки 'Выбор папки для РДО' во вкладке «Подряд/Соб. расходы/Прибыль».
+    Работает как одноимённая кнопка во вкладке «Работа с одним пакетом»:
+    переносит наименования файлов из папки в раздел «РДО».
+    """
+    folder_path = name_select_folder(parent)
+    if not folder_path:
+        return
+
+    file_names = name_list_filenames_recursive(folder_path)
+    if not file_names:
+        messagebox.showwarning("Внимание", "В выбранной папке нет файлов.", parent=dialog_parent(parent))
+        return
+
+    for item in tree.get_children():
+        tree.delete(item)
+    for name in file_names:
+        _insert_tree_row(tree, {"filename": name})
 
 
 def run_dzo_select_folder_and_process(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
@@ -900,19 +1026,77 @@ def run_dzo_select_folder_and_process(parent: tk.Misc | None, tree: ttk.Treeview
             tree.delete(item)
 
         for row in matched_data:
-            tree.insert("", tk.END, values=row)
+            _insert_tree_row(tree, dict(zip(("col_a", "col_b", "col_d", "col_m", "filename"), row)))
 
     except Exception as exc:
         messagebox.showerror("Ошибка", f"Не удалось обработать файлы:\n{exc}", parent=dialog_parent(parent))
 
 
-def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
+def _write_numeric_cell(ws, row: int, col: int, value: object, skip_empty: bool = False,
+                        sanitize: bool = False) -> None:
+    """Записывает сумму в ячейку в числовом формате (пробелы и \xa0 удаляются)."""
+    target = _cell_target_range(ws.Cells(row, col))
+
+    # Очищаем строку от пробелов и неразрывных пробелов (\xa0)
+    value_clean = str(value).replace(" ", "").replace("\xa0", "")
+    if skip_empty and not value_clean:
+        return
+    is_num, float_val = _is_numeric_value(value_clean)
+
+    if is_num:
+        # Сначала записываем числовое значение в левую верхнюю ячейку диапазона
+        target.Cells(1, 1).Value = float_val
+        # Безопасно применяем числовой формат для русской/английской локали Excel
+        try:
+            target.NumberFormatLocal = "# ##0,00"
+        except Exception:
+            try:
+                target.NumberFormat = "#,##0.00"
+            except Exception:
+                pass  # Если Excel блокирует смену формата, значение всё равно останется числом
+    else:
+        target.Cells(1, 1).Value = _sanitize_excel_text(value) if sanitize else value
+
+
+def _find_total_row_in_column_k(ws, first_row: int, default_row: int) -> int:
+    """Ищет строку, в которой в столбце K указано «Итого» (начиная с first_row)."""
+    for r in range(first_row, first_row + 30):
+        cell_value = _cell_target_range(ws.Cells(r, 11)).Cells(1, 1).Value
+        if _cell_text(cell_value).lower() == "итого":
+            return r
+    return default_row
+
+
+def _write_l_total_formula(ws, total_row: int) -> None:
+    """В L-ячейку строки «Итого» записывает сумму L15 … L(total_row - 1)."""
+    if total_row <= DATA_START_ROW:
+        return
+    target = _cell_target_range(ws.Cells(total_row, L_COLUMN))
+    try:
+        target.NumberFormatLocal = "# ##0,00"
+    except Exception:
+        try:
+            target.NumberFormat = "#,##0.00"
+        except Exception:
+            pass
+    target.Cells(1, 1).Formula = f"=SUM(L{DATA_START_ROW}:L{total_row - 1})"
+    try:
+        target.Calculate()
+    except Exception:
+        pass
+
+
+def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view: bool = False) -> None:
     """
-    Обработчик кнопки 'Перенести список в РДО (Excel)' во вкладке ДЗО.
+    Обработчик кнопки 'Перенести список в РДО (Excel)' во вкладках ДЗО
+    («ФОТ» и «Подряд/Соб. расходы/Прибыль»).
     Поддерживает:
-    - Запросом ручного ввода для B15, C15:D15, E15:F15, L6 и L7.
+    - Запросом ручного ввода для B15, C15:D15, E15:F15, L6 и L7,
+      а также Номер РДО (F2:H2), Дата РДО (L4, A4:J4), участник (E6:I7).
     - Нумерацию строк в столбце A (1, 2, 3...).
-    - Перенос A -> I (9), B -> J (10), D -> K (11), Название файла -> filename_col.
+    - Перенос Дата -> J (10), Номер -> I (9), Сумма -> K (11), Сумма к оплате -> L (12),
+      Название файла -> filename_col; при with_view=True также Вид -> G:H (7).
+    - Сумму L15 … L(n) в ячейке L рядом с «Итого» в столбце K.
     """
     if not HAS_WIN32:
         messagebox.showerror(
@@ -932,7 +1116,12 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
     if not target_path:
         return
 
-    rows_data = [tree.item(item)["values"] for item in items]
+    # Значения читаются по идентификаторам столбцов как строки (tree.set),
+    # поэтому порядок столбцов в таблице не влияет на перенос.
+    rows_data = [
+        {col: _tree_cell(tree, item, col) for col in ("view", "col_a", "col_b", "col_d", "col_m", "filename")}
+        for item in items
+    ]
     data_count = len(rows_data)
 
     proceed = messagebox.askyesno(
@@ -948,15 +1137,17 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
     manual_entries: dict[int, str] = {}
     l6_value = ""
     l7_value = ""
+    rdo_header: dict[str, str] = {}
 
     if pre_read is not None:
         empty_fields = tuple(
             (col, label, prompt) for col, label, prompt in MANUAL_ROW15_FIELDS if not pre_read.get(col)
         )
-        entered = name_ask_manual_combined(parent, "Ручной ввод ДЗО", empty_fields, True)
+        entered = name_ask_manual_combined(parent, "Ручной ввод ДЗО", empty_fields, True, RDO_HEADER_FIELDS)
         manual_entries = {c: v for c, v in entered.items() if c in (2, 3, 5)}
         l6_value = entered.get("L6", "")
         l7_value = entered.get("L7", "")
+        rdo_header = {k: entered.get(k, "") for k, _l, _p in RDO_HEADER_FIELDS}
 
     pythoncom.CoInitialize()
     excel = None
@@ -974,15 +1165,24 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
             empty_fields = tuple(
                 (col, label, prompt) for col, label, prompt in MANUAL_ROW15_FIELDS if not current.get(col)
             )
-            entered = name_ask_manual_combined(parent, "Ручной ввод ДЗО", empty_fields, True)
+            entered = name_ask_manual_combined(parent, "Ручной ввод ДЗО", empty_fields, True, RDO_HEADER_FIELDS)
             manual_entries = {c: v for c, v in entered.items() if c in (2, 3, 5)}
             l6_value = entered.get("L6", "")
             l7_value = entered.get("L7", "")
+            rdo_header = {k: entered.get(k, "") for k, _l, _p in RDO_HEADER_FIELDS}
 
         # Применяем ручной ввод для B15, C15, E15 и ячеек L6/L7
         _apply_manual_row_entries(ws, DATA_START_ROW, manual_entries)
         _apply_l6_l7(ws, l6_value, l7_value)
         _ensure_manual_row_text_format(ws, DATA_START_ROW)
+
+        # Номер РДО (F2:H2), Дата РДО (L4 и A4:J4), участник казначейского сопровождения (E6:I7)
+        _apply_rdo_header_fields(
+            ws,
+            rdo_header.get("RDO_NUM", ""),
+            rdo_header.get("RDO_DATE", ""),
+            rdo_header.get("RDO_PARTICIPANT", ""),
+        )
 
         filename_col = _find_filename_column(ws)
         total_search_row = DATA_START_ROW + 1
@@ -1011,32 +1211,19 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
         # Заполнение основных данных ДЗО по столбцам
         for idx, row in enumerate(rows_data):
             r = DATA_START_ROW + idx
-            val_a, val_b, val_d, fname = row[0], row[1], row[2], row[3]
+            val_a, val_b, val_d, fname = row["col_a"], row["col_b"], row["col_d"], row["filename"]
 
-            _set_cell_display_value(ws, r, 9, str(val_b))  # Столбец I (Дата)
-            _set_cell_display_value(ws, r, 10, str(val_a))  # Столбец J (Текст)
+            if with_view:
+                _set_cell_display_value(ws, r, 7, row["view"])  # Столбцы G:H (Вид)
+
+            _set_cell_display_value(ws, r, 9, str(val_b))  # Столбец I (Номер)
+            _set_cell_display_value(ws, r, 10, str(val_a))  # Столбец J (Дата)
 
             # --- ЗАПИСЬ СУММЫ В ЧИСЛОВОМ ФОРМАТЕ (Столбец K / 11) ---
-            cell_k = ws.Cells(r, 11)
-            target_k = _cell_target_range(cell_k)
+            _write_numeric_cell(ws, r, 11, val_d)
 
-            # Очищаем строку от пробелов и неразрывных пробелов (\xa0)
-            val_d_clean = str(val_d).replace(" ", "").replace("\xa0", "")
-            is_num, float_val = _is_numeric_value(val_d_clean)
-
-            if is_num:
-                # Сначала записываем числовое значение в левую верхнюю ячейку диапазона
-                target_k.Cells(1, 1).Value = float_val
-                # Безопасно применяем числовой формат для русской/английской локали Excel
-                try:
-                    target_k.NumberFormatLocal = "# ##0,00"
-                except Exception:
-                    try:
-                        target_k.NumberFormat = "#,##0.00"
-                    except Exception:
-                        pass  # Если Excel блокирует смену формата, значение всё равно останется числом
-            else:
-                target_k.Cells(1, 1).Value = val_d
+            # --- «Сумма к оплате» В ЧИСЛОВОМ ФОРМАТЕ (Столбец L / 12) ---
+            _write_numeric_cell(ws, r, L_COLUMN, row["col_m"], skip_empty=True, sanitize=True)
 
             _set_cell_display_value(ws, r, filename_col, str(fname))  # Наименование файла
 
@@ -1052,6 +1239,10 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
         if data_count >= 2:
             col_a_values = [int(base_value + i) for i in range(1, data_count)]
             _write_column_values(ws, DATA_START_ROW + 1, 1, col_a_values)
+
+        # Сумма столбца L (L15 … предпоследняя строка) в ячейке L рядом с «Итого» в столбце K
+        l_total_row = _find_total_row_in_column_k(ws, DATA_START_ROW + data_count, total_row)
+        _write_l_total_formula(ws, l_total_row)
 
         workbook.Save()
         messagebox.showinfo("Готово", f"Данные успешно перенесены в РДО!\nПеренесено строк: {data_count}",
@@ -1106,9 +1297,252 @@ def _format_xml_sum(val: object) -> str:
     return str(val).strip()
 
 
-def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
+# Коды вида документа-основания для <ViewC> (вкладка «Подряд/Соб. расходы/Прибыль»)
+VIEW_C_CODES = {
+    "Акт": "0",
+    "Счет": "1",
+    "Выписка": "2",
+    "Договор": "3",
+    "Дополнительное соглашение": "4",
+    "Накладная": "5",
+    "Нормативно-правовой акт": "6",
+    "Платежное поручение": "7",
+    "Соглашение": "8",
+    "Счет-фактура": "10",
+    "УПД": "11",
+    "Акт КС-2": "12",
+    "Справка КС-3": "12",
+    "Акт КС-3": "12",
+    "Письмо о смене реквизитов": "12",
+    "Уведомление": "12",
+    "Уведомление о смене реквизитов": "12",
+    "Уведомление об открытии л/с": "12",
+    "Уведомление о смене КПП": "12",
+    "Служебная записка": "12",
+    "Приказ": "12",
+    "Письмо": "12",
+    "Государственный контракт": "12",
+}
+VIEW_C_DEFAULT_CODE = "12"
+
+
+def _normalize_view_name(value: str) -> str:
+    return " ".join(value.replace("ё", "е").replace("Ё", "Е").split()).casefold()
+
+
+_VIEW_C_CODES_NORMALIZED = {_normalize_view_name(name): code for name, code in VIEW_C_CODES.items()}
+
+
+def _view_c_code(value: str) -> str:
+    return _VIEW_C_CODES_NORMALIZED.get(_normalize_view_name(value), VIEW_C_DEFAULT_CODE)
+
+
+def _header_cell_text(value: object) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return _cell_text(value)
+
+
+def _read_rdo_header_values(excel_path: str) -> dict[str, object]:
+    """
+    Читает из Excel значения для заголовка XML:
+    L4 (дата РДО), B15 (дата ДД), C15:D15 (номер ДД), E15:F15 (ИГК) и сумму
+    L15 … до строки, в которой в столбце K указано «Итого» (не включительно).
+    pay_sum = None, если строка «Итого» не найдена.
+    """
+    ext = os.path.splitext(excel_path)[1].lower()
+    cells: dict[str, object] = {}
+    pay_sum: float | None = None
+
+    if ext == ".xls":
+        import xlrd
+        wb = xlrd.open_workbook(excel_path)
+        ws = wb.sheet_by_index(0)
+
+        def xls_value(row0: int, col0: int) -> object:
+            if row0 >= ws.nrows or col0 >= ws.ncols:
+                return None
+            if ws.cell_type(row0, col0) == xlrd.XL_CELL_DATE:
+                return xlrd.xldate_as_datetime(ws.cell_value(row0, col0), wb.datemode)
+            return ws.cell_value(row0, col0)
+
+        cells = {"L4": xls_value(3, 11), "B15": xls_value(14, 1), "C15": xls_value(14, 2), "E15": xls_value(14, 4)}
+        running = 0.0
+        for r in range(DATA_START_ROW - 1, ws.nrows):
+            if _cell_text(xls_value(r, 10)).lower() == "итого":
+                pay_sum = running
+                break
+            is_num, float_val = _is_numeric_value(_cell_text(xls_value(r, 11)).replace(" ", "").replace("\xa0", ""))
+            if is_num:
+                running += float_val
+    else:
+        wb = openpyxl.load_workbook(excel_path, data_only=True)
+        try:
+            ws = wb.active
+            cells = {coord: ws[coord].value for coord in ("L4", "B15", "C15", "E15")}
+            running = 0.0
+            for r in range(DATA_START_ROW, (ws.max_row or 0) + 1):
+                if _cell_text(ws.cell(row=r, column=11).value).lower() == "итого":
+                    pay_sum = running
+                    break
+                raw_l = ws.cell(row=r, column=12).value
+                is_num, float_val = _is_numeric_value(
+                    raw_l if isinstance(raw_l, (int, float)) else _cell_text(raw_l).replace(" ", "").replace("\xa0", "")
+                )
+                if is_num:
+                    running += float_val
+        finally:
+            wb.close()
+
+    return {
+        "doc_date_rdo": _format_xml_date(cells.get("L4")),
+        "doc_date": _format_xml_date(cells.get("B15")),
+        "doc_num": _header_cell_text(cells.get("C15")),
+        "contract_id": _header_cell_text(cells.get("E15")),
+        "pay_sum": pay_sum,
+    }
+
+
+def _xml_replace_tag_text(content: str, tag: str, escaped_text: str, count: int = 1) -> str:
+    """
+    Заменяет текст элемента <tag>…</tag> (или пустого <tag/>), сохраняя атрибуты.
+    count=0 — заменить все вхождения.
+    """
+    import re
+    pattern = re.compile(rf"<{tag}(\s[^>]*?)?(?:/>|>(.*?)</{tag}>)", re.DOTALL)
+
+    def _sub(match: "re.Match[str]") -> str:
+        attrs = (match.group(1) or "").rstrip("/").rstrip()
+        return f"<{tag}{attrs}>{escaped_text}</{tag}>"
+
+    return pattern.sub(_sub, content, count=count)
+
+
+def _xml_get_tag_text(content: str, tag: str) -> str | None:
+    import re
+    match = re.search(rf"<{tag}(?:\s[^>]*?)?(?:/>|>(.*?)</{tag}>)", content, re.DOTALL)
+    if not match:
+        return None
+    return match.group(1) or ""
+
+
+def _xml_replace_sum_after_det_code(content: str, escaped_text: str) -> str:
+    """Заменяет <Sum>, идущий строго сразу после <DetCodeObjectPayer> (только первое вхождение)."""
+    import re
+    pattern = re.compile(
+        r"(<DetCodeObjectPayer(?:\s[^>]*?)?(?:/>|>.*?</DetCodeObjectPayer>)\s*)"
+        r"<Sum(\s[^>]*?)?(?:/>|>.*?</Sum>)",
+        re.DOTALL,
+    )
+
+    def _sub(match: "re.Match[str]") -> str:
+        attrs = (match.group(2) or "").rstrip("/").rstrip()
+        return f"{match.group(1)}<Sum{attrs}>{escaped_text}</Sum>"
+
+    return pattern.sub(_sub, content, count=1)
+
+
+def ask_xml_payment_fields(
+        parent: tk.Misc | None,
+        current_code: str | None,
+        current_det_code: str | None,
+        pay_purpose: str,
+) -> dict[str, str] | None:
+    """
+    Окно ввода «Укрупнённый код расходования», «Детализированный код расходования»
+    и «Назначение платежа» (предзаполнено из <TranscriptPP_PayPurpose>).
+    Возвращает None при отмене.
+    """
+    result: dict[str, Any] = {"value": None}
+    dialog = prepare_modal_dialog(parent, "Данные для XML")
+
+    ttk.Label(
+        dialog,
+        text="Заполните нужные поля (пустое поле кода — оставить без изменений):",
+        background=UI["bg_main"],
+        foreground=UI["text"],
+        font=UI["font_card_desc"],
+    ).pack(padx=20, pady=(16, 12))
+
+    def add_label(frame: tk.Frame, title: str, prompt: str) -> None:
+        tk.Label(frame, text=f"{title}:", background=UI["bg_main"], foreground=UI["text"],
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(frame, text=prompt, background=UI["bg_main"], foreground=UI["muted"], font=UI["font_footer"],
+                 wraplength=460, justify=tk.LEFT).pack(anchor="w")
+
+    entries: dict[str, tk.Entry] = {}
+    for key, title, current in (
+            ("code", "Укрупнённый код расходования", current_code),
+            ("det_code", "Детализированный код расходования", current_det_code),
+    ):
+        frame = tk.Frame(dialog, bg=UI["bg_main"])
+        frame.pack(fill=tk.X, padx=20, pady=4)
+        current_hint = f"Текущее значение в XML: {current}" if current else "В XML значение не указано"
+        add_label(frame, title, f"{current_hint}. Оставьте пустым, чтобы не менять.")
+        entry = tk.Entry(frame, width=60, exportselection=False, font=("Segoe UI", 10), bg=UI["card"],
+                         fg=UI["text"], insertbackground=UI["text"], highlightthickness=1,
+                         highlightcolor=UI["accent_primary"], highlightbackground=UI["border"], relief=tk.FLAT)
+        entry.pack(fill=tk.X, pady=(4, 0))
+        bind_entry_paste_shortcuts(dialog, entry)
+        entries[key] = entry
+
+    frame = tk.Frame(dialog, bg=UI["bg_main"])
+    frame.pack(fill=tk.X, padx=20, pady=4)
+    add_label(frame, "Назначение платежа", "Данные из <TranscriptPP_PayPurpose>. Отредактируйте при необходимости.")
+    purpose_text = tk.Text(frame, width=60, height=5, wrap=tk.WORD, font=("Segoe UI", 10), bg=UI["card"],
+                           fg=UI["text"], insertbackground=UI["text"], highlightthickness=1,
+                           highlightcolor=UI["accent_primary"], highlightbackground=UI["border"], relief=tk.FLAT)
+    purpose_text.pack(fill=tk.X, pady=(4, 0))
+    purpose_text.insert("1.0", pay_purpose)
+    bind_text_paste_shortcuts(dialog, purpose_text)
+
+    entries["code"].focus_set()
+
+    def on_ok() -> None:
+        result["value"] = {
+            "code": entries["code"].get().strip(),
+            "det_code": entries["det_code"].get().strip(),
+            "pay_purpose": purpose_text.get("1.0", "end-1c"),
+        }
+        dialog.destroy()
+
+    def on_cancel() -> None:
+        result["value"] = None
+        dialog.destroy()
+
+    btn_frame = tk.Frame(dialog, bg=UI["bg_main"])
+    btn_frame.pack(pady=(16, 16))
+
+    ok_btn = tk.Label(btn_frame, text="OK", bg=UI["accent_primary"], fg="#ffffff", font=("Segoe UI", 9, "bold"),
+                      padx=22, pady=6, cursor="hand2")
+    ok_btn.pack(side=tk.LEFT, padx=6)
+    ok_btn.bind("<Button-1>", lambda _e: on_ok())
+    ok_btn.bind("<Enter>", lambda _e: ok_btn.configure(bg=UI["accent_hover"]))
+    ok_btn.bind("<Leave>", lambda _e: ok_btn.configure(bg=UI["accent_primary"]))
+
+    cancel_btn = tk.Label(btn_frame, text="Отмена", bg=UI["card"], fg=UI["muted"], font=("Segoe UI", 9),
+                          padx=18, pady=6, cursor="hand2", highlightthickness=1, highlightbackground=UI["border"])
+    cancel_btn.pack(side=tk.LEFT, padx=6)
+    cancel_btn.bind("<Button-1>", lambda _e: on_cancel())
+    cancel_btn.bind("<Enter>", lambda _e: cancel_btn.configure(bg=UI["card_hover"]))
+    cancel_btn.bind("<Leave>", lambda _e: cancel_btn.configure(bg=UI["card"]))
+
+    for entry in entries.values():
+        entry.bind("<Return>", lambda _e: on_ok())
+    purpose_text.bind("<Return>", lambda _e: (on_ok(), "break")[1])
+    dialog.bind("<Escape>", lambda _e: on_cancel())
+    dialog.protocol("WM_DELETE_WINDOW", on_cancel)
+
+    show_modal_dialog(dialog)
+    dialog.wait_window()
+    return result["value"]
+
+
+def run_convert_excel_to_xml(parent: tk.Misc | None = None, with_view_codes: bool = False) -> None:
     """
     Выполняет конвертацию Excel-файла в XML по выбранному шаблону.
+    with_view_codes=True (вкладка «Подряд/Соб. расходы/Прибыль») — код <ViewC>
+    в разделе <Tab_ReqODB_D07> определяется по виду документа из G:H.
     """
     # 1. Шаг 1: Выбор XML-шаблона
     xml_template_path = filedialog.askopenfilename(
@@ -1126,6 +1560,36 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
         filetypes=[("Excel Files", "*.xlsx *.xlsm *.xls")],
     )
     if not excel_path:
+        return
+
+    # --- Чтение шаблона ---
+    try:
+        with open(xml_template_path, "r", encoding="utf-8") as f:
+            template_content = f.read()
+    except UnicodeDecodeError:
+        with open(xml_template_path, "r", encoding="windows-1251") as f:
+            template_content = f.read()
+    except Exception as exc:
+        messagebox.showerror("Ошибка", f"Не удалось прочитать шаблон XML:\n{exc}", parent=dialog_parent(parent))
+        return
+
+    # --- Окно ввода кодов расходования и назначения платежа ---
+    from xml.sax.saxutils import unescape as _xml_unescape
+    _xml_entities = {"&quot;": '"', "&apos;": "'"}
+    template_pay_purpose = _xml_get_tag_text(template_content, "TranscriptPP_PayPurpose")
+    pay_purpose_initial = (
+        _xml_unescape(template_pay_purpose, _xml_entities)
+        if template_pay_purpose is not None else "Заявка на кассовый расход"
+    )
+    current_code = _xml_get_tag_text(template_content, "CodeObjectPayer")
+    current_det_code = _xml_get_tag_text(template_content, "DetCodeObjectPayer")
+    payment_fields = ask_xml_payment_fields(
+        parent,
+        _xml_unescape(current_code, _xml_entities) if current_code else current_code,
+        _xml_unescape(current_det_code, _xml_entities) if current_det_code else current_det_code,
+        pay_purpose_initial,
+    )
+    if payment_fields is None:
         return
 
     # 3. Шаг 3: Выбор пути для сохранения результата
@@ -1236,18 +1700,12 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
                                parent=dialog_parent(parent))
         return
 
-    # --- Чтение шаблона ---
     try:
-        with open(xml_template_path, "r", encoding="utf-8") as f:
-            template_content = f.read()
-    except UnicodeDecodeError:
-        with open(xml_template_path, "r", encoding="windows-1251") as f:
-            template_content = f.read()
+        header_values = _read_rdo_header_values(excel_path)
     except Exception as exc:
-        messagebox.showerror("Ошибка", f"Не удалось прочитать шаблон XML:\n{exc}", parent=dialog_parent(parent))
+        messagebox.showerror("Ошибка", f"Не удалось прочитать данные из Excel:\n{exc}", parent=dialog_parent(parent))
         return
 
-    # 1. Доработка: Сохранение оригинальной строки <TranscriptPP_PayPurpose> из шаблона
     import re
     from xml.sax.saxutils import escape as _xml_escape, quoteattr as _xml_quoteattr
 
@@ -1265,6 +1723,12 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
     else:
         pay_purpose_str = "<TranscriptPP_PayPurpose>Заявка на кассовый расход</TranscriptPP_PayPurpose>"
 
+    # Назначение платежа заменяется только если его изменили в окне ввода
+    if payment_fields["pay_purpose"] != pay_purpose_initial:
+        pay_purpose_str = (
+            f"<TranscriptPP_PayPurpose>{_xml_text(payment_fields['pay_purpose'])}</TranscriptPP_PayPurpose>"
+        )
+
     # Поиск конца заголовка (до раздела <AnalyticCodePay>)
     tag_target = "</AnalyticCodePay>"
     pos = template_content.find(tag_target)
@@ -1281,14 +1745,43 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
                                  parent=dialog_parent(parent))
             return
 
+    # --- Сумма платежа: L15 … до строки «Итого» в столбце K (не включительно) ---
+    pay_sum = header_values["pay_sum"]
+    if pay_sum is None:
+        pay_sum = sum(row["SumRetFloat"] for row in excel_rows)
+    pay_sum_str = f"{pay_sum:.2f}"
+
+    # --- Заполнение заголовка XML (всё, что вне раздела <Tab_ReqODB_D07>) ---
+    if header_values["doc_date_rdo"]:
+        header_part = _xml_replace_tag_text(header_part, "BasicRequisites_DocDate",
+                                            _xml_text(header_values["doc_date_rdo"]))
+    header_part = _xml_replace_tag_text(header_part, "BasicRequisites_PaySum", pay_sum_str)
+    contract_id_e15 = header_values["contract_id"]
+    if contract_id_e15:
+        header_part = _xml_replace_tag_text(header_part, "TAX_UIN", _xml_text(contract_id_e15))
+        header_part = _xml_replace_tag_text(header_part, "ContractID", _xml_text(contract_id_e15), count=0)
+    if header_values["doc_date"]:
+        header_part = _xml_replace_tag_text(header_part, "DocDate", _xml_text(header_values["doc_date"]))
+    if header_values["doc_num"]:
+        header_part = _xml_replace_tag_text(header_part, "DocNum", _xml_text(header_values["doc_num"]))
+    if payment_fields["code"]:
+        header_part = _xml_replace_tag_text(header_part, "CodeObjectPayer", _xml_text(payment_fields["code"]))
+    if payment_fields["det_code"]:
+        header_part = _xml_replace_tag_text(header_part, "DetCodeObjectPayer",
+                                            _xml_text(payment_fields["det_code"]))
+    header_part = _xml_replace_sum_after_det_code(header_part, pay_sum_str)
+
     # --- Генерация элементов <Tab_ReqODB_D07_ITEM> ---
     xml_items = []
     for idx, row in enumerate(excel_rows, start=1):
         view_c_val = row["ViewC"]
-        view_c_str = (
-            f'<ViewC code="7">{_xml_text(view_c_val)}</ViewC>'
-            if view_c_val else '<ViewC code="7">Платежное поручение</ViewC>'
-        )
+        if with_view_codes and view_c_val:
+            view_c_str = f'<ViewC code="{_view_c_code(view_c_val)}">{_xml_text(view_c_val)}</ViewC>'
+        else:
+            view_c_str = (
+                f'<ViewC code="7">{_xml_text(view_c_val)}</ViewC>'
+                if view_c_val else '<ViewC code="7">Платежное поручение</ViewC>'
+            )
 
         # 2. Доработка: ScanCopy включается в конец раздела <Tab_ReqODB_D07_ITEM>
         scan_copy_val = row["ScanCopy"]
@@ -1302,7 +1795,7 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
         # ломать структуру документа или внедрять посторонние узлы/атрибуты
         # (CWE-91, XML Injection).
         item_xml = f"""        <Tab_ReqODB_D07_ITEM>
-            <ContractID>{_xml_text(row['ContractID'])}</ContractID>
+            <ContractID>{_xml_text(contract_id_e15 or row['ContractID'])}</ContractID>
             <NumPP>{idx}</NumPP>
             <DocDateDB>{_xml_text(row['DocDateDB'])}</DocDateDB>
             <DocNumDB>{_xml_text(row['DocNumDB'])}</DocNumDB>
@@ -1317,9 +1810,8 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None) -> None:
 
     tab_req_odb_content = "\n" + "\n".join(xml_items) + "\n    "
 
-    # 3. Доработка: Подсчет суммы всех чисел столбца L (SumRet)
-    total_kbk_sum = sum(row["SumRetFloat"] for row in excel_rows)
-    sum_kbk_total_str = f"{total_kbk_sum:.2f}"
+    # 3. Доработка: <SumKBKTotal> = <BasicRequisites_PaySum> (сумма столбца L без строки «Итого»)
+    sum_kbk_total_str = pay_sum_str
 
     # Сборка итогового XML
     final_xml = f"""{header_part}

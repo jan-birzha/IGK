@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import datetime as dt
 import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
 from config import UI
+from utils import bind_entry_paste_shortcuts
 
 
 def _bind_listbox_drag_reorder(listbox: tk.Listbox) -> None:
@@ -125,11 +129,13 @@ class ModernNeonCardButton(tk.Canvas):
             subtitle: str,
             icon: str,
             command: Callable[[], None],
+            width: int = 550,
+            title_font: tuple | None = None,
             **kwargs,
     ):
         super().__init__(
             master,
-            width=550,
+            width=width,
             height=76,
             highlightthickness=0,
             bg=UI["bg_main"],
@@ -138,11 +144,13 @@ class ModernNeonCardButton(tk.Canvas):
         )
         self._command = command
 
-        self._border = self._create_rounded_rect(2, 2, 548, 74, radius=8, fill=UI["card"], outline=UI["border"], width=1)
+        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=8, fill=UI["card"], outline=UI["border"],
+                                                 width=1)
         self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["bg_main"], outline="", width=0)
 
         self.create_text(39, 36, text=icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
-        self._title_text = self.create_text(80, 24, text=text, anchor="w", font=UI["font_card_title"], fill=UI["text"])
+        self._title_text = self.create_text(80, 24, text=text, anchor="w", font=title_font or UI["font_card_title"],
+                                            fill=UI["text"])
         self.create_text(80, 48, text=subtitle, anchor="w", font=UI["font_card_desc"], fill=UI["muted"])
 
         self.bind("<Enter>", self._on_enter)
@@ -204,12 +212,132 @@ def _delete_selected_treeview_items(tree: ttk.Treeview) -> None:
         tree.delete(item)
 
 
+# ── Редактирование и сортировка ячеек Treeview ───────────────────────────
+
+def _parse_sort_number(text: str) -> float | None:
+    cleaned = text.replace(" ", "").replace("\xa0", "").replace(",", ".")
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _parse_sort_date(text: str) -> dt.date | None:
+    try:
+        return dt.datetime.strptime(text.strip(), "%d.%m.%Y").date()
+    except ValueError:
+        return None
+
+
+def _treeview_sort_key(value: str) -> tuple:
+    text = str(value).strip()
+    if not text:
+        return (3, "")
+    number = _parse_sort_number(text)
+    if number is not None:
+        return (0, number)
+    date_value = _parse_sort_date(text)
+    if date_value is not None:
+        return (1, date_value)
+    return (2, text.casefold())
+
+
+def _bind_treeview_sorting(tree: ttk.Treeview, headings: dict[str, str]) -> None:
+    """Клик по заголовку — сортировка по возрастанию, повторный клик — по убыванию."""
+    state: dict[str, object] = {"column": None, "descending": False}
+
+    def sort_by(column: str) -> None:
+        descending = state["column"] == column and not state["descending"]
+        items = list(tree.get_children(""))
+        items.sort(key=lambda item: _treeview_sort_key(tree.set(item, column)), reverse=descending)
+        for index, item in enumerate(items):
+            tree.move(item, "", index)
+        state["column"] = column
+        state["descending"] = descending
+        for col_id, title in headings.items():
+            arrow = (" ▼" if descending else " ▲") if col_id == column else ""
+            tree.heading(col_id, text=title + arrow)
+
+    for col_id in headings:
+        tree.heading(col_id, command=lambda c=col_id: sort_by(c))
+
+
+def _bind_treeview_cell_editing(tree: ttk.Treeview) -> None:
+    """Двойной клик по ячейке открывает поле ввода для редактирования значения."""
+    state: dict[str, tk.Entry | None] = {"editor": None}
+
+    def close_editor(save: bool) -> None:
+        editor = state["editor"]
+        if editor is None:
+            return
+        state["editor"] = None
+        if save:
+            tree.set(editor.item_id, editor.column_id, editor.get())
+        editor.destroy()
+        tree.focus_set()
+
+    def start_edit(event: tk.Event) -> str | None:
+        if tree.identify_region(event.x, event.y) != "cell":
+            return None
+        item_id = tree.identify_row(event.y)
+        column_ref = tree.identify_column(event.x)
+        if not item_id or not column_ref:
+            return None
+        column_id = tree["columns"][int(column_ref.lstrip("#")) - 1]
+        bbox = tree.bbox(item_id, column_ref)
+        if not bbox:
+            return None
+        close_editor(True)
+
+        x, y, width, height = bbox
+        editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["bg_main"], fg=UI["text"],
+                          insertbackground=UI["text"], relief=tk.FLAT, highlightthickness=1,
+                          highlightcolor=UI["accent_primary"], highlightbackground=UI["accent_primary"])
+        editor.item_id = item_id
+        editor.column_id = column_id
+        editor.insert(0, tree.set(item_id, column_id))
+        editor.select_range(0, tk.END)
+        editor.place(x=x, y=y, width=width, height=height)
+        editor.focus_set()
+        bind_entry_paste_shortcuts(tree, editor)
+        editor.bind("<Return>", lambda _e: (close_editor(True), "break")[1])
+        editor.bind("<KP_Enter>", lambda _e: (close_editor(True), "break")[1])
+        editor.bind("<Escape>", lambda _e: (close_editor(False), "break")[1])
+        editor.bind("<FocusOut>", lambda _e: close_editor(True))
+        state["editor"] = editor
+        return "break"
+
+    def save_before_layout_change(_event: tk.Event | None = None) -> None:
+        close_editor(True)
+
+    tree.bind("<Double-1>", start_edit, add="+")
+    tree.bind("<Button-1>", save_before_layout_change, add="+")
+    tree.bind("<MouseWheel>", save_before_layout_change, add="+")
+    tree.bind("<Button-4>", save_before_layout_change, add="+")
+    tree.bind("<Button-5>", save_before_layout_change, add="+")
+    tree.bind("<Configure>", save_before_layout_change, add="+")
+
+
+def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
+    item = tree.insert("", tk.END, values=[""] * len(tree["columns"]))
+    tree.selection_set(item)
+    tree.see(item)
+
+
 # ── Обновленный раздел РДО с тёмной темой и управлением ──────────────────────
 
-def build_dzo_rdo_table_section(parent_frame: tk.Widget) -> ttk.Treeview:
+def build_dzo_rdo_table_section(
+        parent_frame: tk.Widget,
+        columns: tuple[tuple[str, str, int, str], ...],
+) -> ttk.Treeview:
     """
     Создает раздел 'РДО' с тёмной стилизацией таблицы, перетаскиванием строк,
     кнопкой и клавишей Delete для удаления элементов.
+    columns — кортеж (идентификатор, заголовок, ширина, выравнивание).
+    Все ячейки редактируются двойным кликом, клик по заголовку сортирует столбец,
+    ширина столбцов меняется перетаскиванием границы заголовка.
     """
     section = tk.Frame(parent_frame, bg=UI["bg_main"])
     section.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
@@ -228,11 +356,12 @@ def build_dzo_rdo_table_section(parent_frame: tk.Widget) -> ttk.Treeview:
 
     tk.Label(
         header_row,
-        text="Перетаскивайте строки мышью, чтобы изменить порядок. Delete — удалить выбранные.",
+        text="Перетаскивайте строки мышью, чтобы изменить порядок. Delete — удалить выбранные. "
+             "Двойной клик — редактировать ячейку. Клик по заголовку — сортировка.",
         font=UI["font_footer"],
         bg=UI["bg_main"],
         fg=UI["muted"],
-        wraplength=350,
+        wraplength=520,
         justify=tk.LEFT
     ).pack(side=tk.LEFT, padx=(10, 0))
 
@@ -262,41 +391,46 @@ def build_dzo_rdo_table_section(parent_frame: tk.Widget) -> ttk.Treeview:
         font=("Segoe UI", 9, "bold")
     )
     style.map("DZO.Treeview.Heading", background=[("active", UI["card_hover"])])
+    style.configure("Dark.Horizontal.TScrollbar", troughcolor=UI["card"], background=UI["border"],
+                    bordercolor=UI["card"], arrowcolor=UI["text"])
 
     table_frame = tk.Frame(section, bg=UI["card"], highlightbackground=UI["border"], highlightthickness=1)
     table_frame.pack(fill=tk.BOTH, expand=True)
 
-    columns = ("col_a", "col_b", "col_d", "filename")
+    column_ids = tuple(col_id for col_id, _title, _width, _anchor in columns)
 
     # Включаем selectmode="extended" для выделения нескольких строк
     tree = ttk.Treeview(
         table_frame,
-        columns=columns,
+        columns=column_ids,
         show="headings",
         selectmode="extended",
         style="DZO.Treeview",
         height=5
     )
 
-    tree.heading("col_a", text="Дата")
-    tree.heading("col_b", text="Номер")
-    tree.heading("col_d", text="Сумма")
-    tree.heading("filename", text="Наименование файла")
-
-    tree.column("col_a", width=110, anchor="center")
-    tree.column("col_b", width=100, anchor="center")
-    tree.column("col_d", width=110, anchor="e")
-    tree.column("filename", width=320, anchor="w")
+    headings: dict[str, str] = {}
+    for col_id, title, width, anchor in columns:
+        tree.heading(col_id, text=title)
+        # stretch=False — столбцы не сжимаются под окно, поэтому при нехватке
+        # ширины появляется горизонтальная прокрутка.
+        tree.column(col_id, width=width, minwidth=40, anchor=anchor, stretch=False)
+        headings[col_id] = title
 
     scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, style="Dark.Vertical.TScrollbar", command=tree.yview)
-    tree.configure(yscrollcommand=scrollbar.set)
+    x_scrollbar = ttk.Scrollbar(table_frame, orient=tk.HORIZONTAL, style="Dark.Horizontal.TScrollbar",
+                                command=tree.xview)
+    tree.configure(yscrollcommand=scrollbar.set, xscrollcommand=x_scrollbar.set)
 
+    x_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
     scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=2, pady=2)
 
     # Привязка перетаскивания и клавиши Delete
     _bind_treeview_drag_reorder(tree)
     tree.bind("<Delete>", lambda _e: _delete_selected_treeview_items(tree))
+    _bind_treeview_sorting(tree, headings)
+    _bind_treeview_cell_editing(tree)
 
     # Нижняя панель с кнопкой удаления
     action_row = tk.Frame(section, bg=UI["bg_main"])
@@ -316,5 +450,20 @@ def build_dzo_rdo_table_section(parent_frame: tk.Widget) -> ttk.Treeview:
         pady=2
     )
     del_btn.pack(side=tk.LEFT)
+
+    add_btn = tk.Button(
+        action_row,
+        text="Добавить строку",
+        command=lambda: _add_empty_treeview_row(tree),
+        bg=UI["accent_primary"],
+        fg="#ffffff",
+        relief=tk.FLAT,
+        font=("Segoe UI", 8, "bold"),
+        activebackground=UI["accent_hover"],
+        activeforeground="#ffffff",
+        padx=10,
+        pady=2
+    )
+    add_btn.pack(side=tk.LEFT, padx=(8, 0))
 
     return tree

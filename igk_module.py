@@ -15,7 +15,7 @@ from pypdf import PdfReader, PdfWriter
 
 from config import (
     FONT_SIZE, MARGIN_MM, PARALLEL_MIN_FILES, PARALLEL_WORKERS,
-    PREFIX_IGK, SUPPORTED_EXTENSIONS, UI
+    PREFIX_IGK, RENAME_TO_DOT_CHARS, RENAME_TO_SPACE_CHARS, SUPPORTED_EXTENSIONS, UI
 )
 from utils import (
     bind_entry_paste_shortcuts, clear_profiling_data,
@@ -358,6 +358,81 @@ def rename_igk_file(file_path: str) -> str:
         except Exception:
             return file_path
     return file_path
+
+
+_RENAME_TRANSLATION = str.maketrans(
+    {**{ch: " " for ch in RENAME_TO_SPACE_CHARS}, **{ch: "." for ch in RENAME_TO_DOT_CHARS}}
+)
+
+
+def clean_file_name(file_name: str) -> str:
+    """
+    Корректирует наименование файла: символы «_)(!,«»№;$%:?*+» -> пробел, «-» -> точка.
+    Повторяющиеся пробелы схлопываются, пробелы по краям удаляются. Расширение не меняется.
+    RuPmt_ID№200060563%108848(30-06-26)63772-05.pdf -> RuPmt ID 200060563 108848 30.06.26 63772.05.pdf
+    """
+    stem, ext = os.path.splitext(file_name)
+    new_stem = " ".join(stem.translate(_RENAME_TRANSLATION).split())
+    return (new_stem or stem) + ext
+
+
+def run_rename_files_cleanup(parent: tk.Misc | None = None) -> None:
+    """Кнопка «Корректировка наименования файлов» (вкладка «Подряд/Соб. расходы/Прибыль»)."""
+    folder_path = filedialog.askdirectory(
+        parent=dialog_parent(parent),
+        title="Выберите папку с файлами для корректировки наименований",
+    )
+    if not folder_path:
+        return
+
+    paths = collect_files_with_extensions_recursive(folder_path, SUPPORTED_EXTENSIONS)
+    if not paths:
+        messagebox.showwarning(
+            "Внимание",
+            "В выбранной папке нет файлов PDF, JPG, JPEG, PNG, TIF, TIFF, GIF.",
+            parent=dialog_parent(parent),
+        )
+        return
+
+    planned: list[tuple[str, str]] = []
+    for path in paths:
+        dir_name, old_name = os.path.split(path)
+        new_name = clean_file_name(old_name)
+        if new_name != old_name:
+            planned.append((path, os.path.join(dir_name, new_name)))
+
+    if not planned:
+        messagebox.showinfo("Готово", f"Корректировка не требуется (проверено файлов: {len(paths)}).",
+                            parent=dialog_parent(parent))
+        return
+
+    proceed = messagebox.askyesno(
+        "Подтверждение",
+        f"Найдено файлов: {len(paths)}\nБудет переименовано: {len(planned)}\nПродолжить?",
+        parent=dialog_parent(parent),
+    )
+    if not proceed:
+        return
+
+    renamed = 0
+    errors: list[str] = []
+    for old_path, new_path in planned:
+        same_file = os.path.normcase(os.path.abspath(old_path)) == os.path.normcase(os.path.abspath(new_path))
+        if os.path.exists(new_path) and not same_file:
+            errors.append(f"{os.path.basename(old_path)}: файл «{os.path.basename(new_path)}» уже существует")
+            continue
+        try:
+            os.rename(old_path, new_path)
+            renamed += 1
+        except Exception as exc:
+            errors.append(f"{os.path.basename(old_path)}: {exc}")
+
+    summary = f"Переименовано файлов: {renamed} из {len(planned)}"
+    if errors:
+        messagebox.showwarning("Готово с предупреждениями", summary + "\n\nОшибки:\n" + "\n".join(errors),
+                               parent=dialog_parent(parent))
+    else:
+        messagebox.showinfo("Готово", summary, parent=dialog_parent(parent))
 
 
 def _process_igk_paths(paths: list[str], parent: tk.Misc | None = None) -> None:
