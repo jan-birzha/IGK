@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 from multiprocessing import cpu_count
 
-# ── Настройки интерфейса (Dark & Neon Purple) ───────────────────
+# ── Настройки интерфейса (Деловой синий) ───────────────────
 UI = {
-    "bg_sidebar": "#0f111a",
-    "bg_main": "#151824",
-    "card": "#1e2235",
-    "card_hover": "#262b44",
-    "accent_primary": "#a855f7",
-    "accent_hover": "#c084fc",
-    "text": "#f8fafc",
-    "muted": "#94a3b8",
-    "border": "#2e344f",
+    "bg_sidebar": "#0a1628",
+    "bg_main": "#0f1f36",
+    "card": "#152a47",
+    "card_hover": "#1b3558",
+    "accent_primary": "#2f81f7",
+    "accent_hover": "#58a6ff",
+    "text": "#eef4fb",
+    "muted": "#8fa7c2",
+    "border": "#24405f",
     "font_title": ("Segoe UI", 18, "bold"),
     "font_subtitle": ("Segoe UI", 9),
     "font_card_title": ("Segoe UI", 12, "bold"),
