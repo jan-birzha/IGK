@@ -309,7 +309,7 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview) -> None:
 
         x, y, width, height = bbox
         editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["bg_main"], fg=UI["text"],
-                          insertbackground=UI["text"], relief=tk.FLAT, highlightthickness=1,
+                          insertbackground=UI["text"], relief=tk.FLAT, justify=tk.CENTER, highlightthickness=1,
                           highlightcolor=UI["accent_primary"], highlightbackground=UI["accent_primary"])
         editor.item_id = item_id
         editor.column_id = column_id
@@ -343,6 +343,14 @@ def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
 
 
 # ── Видимые границы строк и столбцов таблицы РДО ─────────────────────────
+
+def _centered_row_height(font_spec: tuple) -> int:
+    """Высота строки: высота шрифта + равные отступы сверху и снизу (чётное число)."""
+    import tkinter.font as tkfont
+    linespace = tkfont.Font(font=font_spec).metrics("linespace")
+    height = max(24, linespace + 10)
+    return height + (height % 2)
+
 
 def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
     """
@@ -393,6 +401,11 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
         if width <= 1 or height <= 1:
             return
         top = heading_height()
+        _items = tree.get_children("")
+        if _items:
+            _box = tree.bbox(_items[min(len(_items) - 1, round(tree.yview()[0] * len(_items)))])
+            if _box:
+                top = _box[1]
         columns = tree["columns"]
         widths = [int(tree.column(col, "width")) for col in columns]
         total = sum(widths)
@@ -408,19 +421,21 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
                 vertical.append((x, top, 1, max(1, height - top)))
 
         items = tree.get_children("")
-        row_height = int(ttk.Style().lookup("DZO.Treeview", "rowheight") or 24)
-        horizontal: list[tuple[int, int, int, int]] = [(0, max(0, top - 1), line_width, 1)]
-        if items:
+        horizontal: list[tuple[int, int, int, int]] = []
+        first_box = tree.bbox(items[min(len(items) - 1, round(tree.yview()[0] * len(items)))]) if items else None
+        if first_box:
+            # Линии строго по фактическим границам строк (bbox), поэтому текст
+            # всегда оказывается посередине между линиями.
+            top = first_box[1]
+            horizontal.append((0, max(0, top - 1), line_width, 1))
             first = min(len(items) - 1, round(tree.yview()[0] * len(items)))
-            box = tree.bbox(items[first])
-            if box:
-                row_height = box[3]
-            y = top + row_height - 1
-            index = first
-            while y < height and index < len(items):
-                horizontal.append((0, y, line_width, 1))
-                y += row_height
-                index += 1
+            for item in items[first:]:
+                box = tree.bbox(item)
+                if not box:
+                    break
+                horizontal.append((0, box[1] + box[3] - 1, line_width, 1))
+        else:
+            horizontal.append((0, max(0, top - 1), line_width, 1))
 
         place_lines(v_lines, vertical)
         place_lines(h_lines, horizontal)
@@ -495,7 +510,7 @@ def build_dzo_rdo_table_section(
         fieldbackground=UI["card"],
         borderwidth=0,
         font=("Segoe UI", 9),
-        rowheight=24
+        rowheight=_centered_row_height(("Segoe UI", 9))
     )
     style.map(
         "DZO.Treeview",
@@ -536,7 +551,9 @@ def build_dzo_rdo_table_section(
         # «Наименование файла» растягивается вместе с окном (и сжимается до
         # minwidth), остальные столбцы сохраняют заданную ширину.
         is_filename = col_id == "filename"
-        tree.column(col_id, width=width, minwidth=160 if is_filename else 40, anchor=anchor,
+        # Текст во всех ячейках выровнен по центру (по горизонтали); по вертикали
+        # Treeview центрирует текст в строке сам (rowheight задан в стиле).
+        tree.column(col_id, width=width, minwidth=160 if is_filename else 40, anchor="center",
                     stretch=is_filename)
         headings[col_id] = title
 
