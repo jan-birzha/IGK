@@ -172,6 +172,44 @@ def bind_text_paste_shortcuts(dialog: tk.Misc, text_widget: tk.Text) -> None:
     text_widget.bind("<Button-3>", show_context_menu)
 
 
+_PASTE_CAPABLE_CLASSES = ("Entry", "TEntry", "Text", "Spinbox", "TSpinbox", "TCombobox")
+
+
+def install_global_paste_support(root: tk.Misc) -> None:
+    """
+    Страховка для ВСЕХ полей ввода приложения (в т.ч. всплывающих окон и
+    редактора ячеек таблицы РДО): Ctrl+V / Ctrl+М (русская раскладка) вставляют
+    текст из буфера обмена. Латинский Ctrl+V обрабатывает сам Tk, поэтому здесь
+    перехватываются только кириллические варианты, чтобы вставка не дублировалась.
+    """
+
+    def on_ctrl_keypress(event: tk.Event):
+        if not (event.state & 0x0004):
+            return None
+        keysym = event.keysym
+        is_cyrillic = keysym in ("Cyrillic_em", "Cyrillic_EM")
+        is_win_keycode = (
+            platform.system() == "Windows"
+            and getattr(event, "keycode", 0) == 86
+            and keysym not in ("v", "V")
+        )
+        if not (is_cyrillic or is_win_keycode):
+            return None
+        widget = event.widget
+        try:
+            if widget.winfo_class() not in _PASTE_CAPABLE_CLASSES:
+                return None
+            if str(widget.cget("state")) in ("disabled", "readonly"):
+                return None
+            widget.focus_set()
+            widget.event_generate("<<Paste>>")
+        except tk.TclError:
+            return None
+        return "break"
+
+    root.bind_all("<Control-KeyPress>", on_ctrl_keypress, add="+")
+
+
 def collect_files_with_extensions_recursive(folder_path: str, extensions: set[str]) -> list[str]:
     matched: list[str] = []
     for current_dir, _sub_dirs, files in os.walk(folder_path):

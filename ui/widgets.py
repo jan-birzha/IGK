@@ -129,7 +129,7 @@ class ModernNeonCardButton(tk.Canvas):
             subtitle: str,
             icon: str,
             command: Callable[[], None],
-            width: int = 708,
+            width: int = 300,
             title_font: tuple | None = None,
             **kwargs,
     ):
@@ -143,19 +143,35 @@ class ModernNeonCardButton(tk.Canvas):
             **kwargs,
         )
         self._command = command
+        self._text = text
+        self._subtitle = subtitle
+        self._icon = icon
+        self._title_font = title_font
+        self._drawn_width = 0
 
-        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=8, fill=UI["card"], outline=UI["border"],
-                                                 width=1)
-        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["bg_main"], outline="", width=0)
-
-        self.create_text(39, 36, text=icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
-        self._title_text = self.create_text(80, 24, text=text, anchor="w", font=title_font or UI["font_card_title"],
-                                            fill=UI["text"])
-        self.create_text(80, 48, text=subtitle, anchor="w", font=UI["font_card_desc"], fill=UI["muted"])
+        self._draw(width)
 
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
         self.bind("<Button-1>", self._on_click)
+        # Карточка растягивается вместе с окном
+        self.bind("<Configure>", self._on_resize)
+
+    def _draw(self, width: int) -> None:
+        self._drawn_width = width
+        self.delete("all")
+        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=8, fill=UI["card"],
+                                                 outline=UI["border"], width=1)
+        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["bg_main"], outline="", width=0)
+
+        self.create_text(39, 36, text=self._icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
+        self._title_text = self.create_text(80, 24, text=self._text, anchor="w",
+                                            font=self._title_font or UI["font_card_title"], fill=UI["text"])
+        self.create_text(80, 48, text=self._subtitle, anchor="w", font=UI["font_card_desc"], fill=UI["muted"])
+
+    def _on_resize(self, event: tk.Event) -> None:
+        if event.width > 20 and event.width != self._drawn_width:
+            self._draw(event.width)
 
     def _create_rounded_rect(self, x1, y1, x2, y2, radius=6, **kwargs):
         coords = [
@@ -326,6 +342,109 @@ def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
     tree.see(item)
 
 
+# ── Видимые границы строк и столбцов таблицы РДО ─────────────────────────
+
+def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
+    """
+    ttk.Treeview не умеет рисовать границы ячеек, поэтому поверх таблицы
+    выводятся тонкие линии (1 px): вертикальные — по правым краям столбцов,
+    горизонтальные — по нижним краям строк и под заголовком. Линии
+    пересчитываются при изменении размера окна, ширины столбцов, прокрутке,
+    добавлении/удалении/сортировке строк. Клики по линиям пересылаются таблице.
+    """
+    v_lines: list[tk.Frame] = []
+    h_lines: list[tk.Frame] = []
+    state: dict[str, object] = {"signature": None}
+
+    def make_line() -> tk.Frame:
+        line = tk.Frame(tree, bg=color, bd=0, highlightthickness=0)
+
+        def forward(sequence: str):
+            def handler(event: tk.Event):
+                try:
+                    tree.event_generate(sequence, x=line.winfo_x() + event.x, y=line.winfo_y() + event.y)
+                except tk.TclError:
+                    pass
+                return "break"
+            return handler
+
+        for seq in ("<Button-1>", "<Double-Button-1>", "<ButtonRelease-1>"):
+            line.bind(seq, forward(seq))
+        return line
+
+    def heading_height() -> int:
+        for y in range(0, 120):
+            if tree.identify_region(6, y) not in ("heading", "separator"):
+                return y
+        return 24
+
+    def place_lines(pool: list[tk.Frame], coords: list[tuple[int, int, int, int]]) -> None:
+        while len(pool) < len(coords):
+            pool.append(make_line())
+        for index, line in enumerate(pool):
+            if index < len(coords):
+                x, y, width, height = coords[index]
+                line.place(x=x, y=y, width=width, height=height)
+            else:
+                line.place_forget()
+
+    def redraw() -> None:
+        width, height = tree.winfo_width(), tree.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+        top = heading_height()
+        columns = tree["columns"]
+        widths = [int(tree.column(col, "width")) for col in columns]
+        total = sum(widths)
+        offset = round(tree.xview()[0] * total)
+        line_width = max(1, min(total - offset, width))
+
+        vertical: list[tuple[int, int, int, int]] = []
+        cumulative = 0
+        for col_width in widths:
+            cumulative += col_width
+            x = cumulative - offset - 1
+            if 0 <= x < width:
+                vertical.append((x, top, 1, max(1, height - top)))
+
+        items = tree.get_children("")
+        row_height = int(ttk.Style().lookup("DZO.Treeview", "rowheight") or 24)
+        horizontal: list[tuple[int, int, int, int]] = [(0, max(0, top - 1), line_width, 1)]
+        if items:
+            first = min(len(items) - 1, round(tree.yview()[0] * len(items)))
+            box = tree.bbox(items[first])
+            if box:
+                row_height = box[3]
+            y = top + row_height - 1
+            index = first
+            while y < height and index < len(items):
+                horizontal.append((0, y, line_width, 1))
+                y += row_height
+                index += 1
+
+        place_lines(v_lines, vertical)
+        place_lines(h_lines, horizontal)
+
+    def poll() -> None:
+        try:
+            signature = (
+                tree.winfo_width(), tree.winfo_height(), len(tree.get_children("")),
+                tree.yview(), tree.xview(),
+                tuple(int(tree.column(col, "width")) for col in tree["columns"]),
+            )
+        except tk.TclError:
+            return  # таблица уничтожена — опрос прекращается
+        if signature != state["signature"]:
+            state["signature"] = signature
+            try:
+                redraw()
+            except tk.TclError:
+                return
+        tree.after(100, poll)
+
+    tree.after(50, poll)
+
+
 # ── Обновленный раздел РДО с тёмной темой и управлением ──────────────────────
 
 def build_dzo_rdo_table_section(
@@ -387,7 +506,9 @@ def build_dzo_rdo_table_section(
         "DZO.Treeview.Heading",
         background=UI["bg_main"],
         foreground=UI["text"],
-        relief="flat",
+        relief="solid",
+        bordercolor=UI["border"],
+        borderwidth=1,
         font=("Segoe UI", 9, "bold")
     )
     style.map("DZO.Treeview.Heading", background=[("active", UI["card_hover"])])
@@ -412,9 +533,11 @@ def build_dzo_rdo_table_section(
     headings: dict[str, str] = {}
     for col_id, title, width, anchor in columns:
         tree.heading(col_id, text=title)
-        # stretch=False — столбцы не сжимаются под окно, поэтому при нехватке
-        # ширины появляется горизонтальная прокрутка.
-        tree.column(col_id, width=width, minwidth=40, anchor=anchor, stretch=False)
+        # «Наименование файла» растягивается вместе с окном (и сжимается до
+        # minwidth), остальные столбцы сохраняют заданную ширину.
+        is_filename = col_id == "filename"
+        tree.column(col_id, width=width, minwidth=160 if is_filename else 40, anchor=anchor,
+                    stretch=is_filename)
         headings[col_id] = title
 
     scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, style="Dark.Vertical.TScrollbar", command=tree.yview)
@@ -431,6 +554,7 @@ def build_dzo_rdo_table_section(
     tree.bind("<Delete>", lambda _e: _delete_selected_treeview_items(tree))
     _bind_treeview_sorting(tree, headings)
     _bind_treeview_cell_editing(tree)
+    _install_treeview_grid(tree, UI["border"])
 
     # Нижняя панель с кнопкой удаления
     action_row = tk.Frame(section, bg=UI["bg_main"])

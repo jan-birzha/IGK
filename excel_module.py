@@ -329,11 +329,20 @@ def _format_rdo_date_words(date_value: dt.date) -> str:
     return f'от "{date_value.day}" {_RU_MONTHS_GENITIVE[date_value.month - 1]} {date_value.year} г.'
 
 
-def _apply_rdo_header_fields(ws, rdo_num: str, rdo_date: str, participant: str) -> None:
+def _apply_rdo_header_fields(ws, rdo_num: str, rdo_date: str, participant: str,
+                             parent: tk.Misc | None = None) -> None:
     """Номер РДО -> F2:H2, Дата РДО -> L4 и A4:J4 (по центру), участник -> E6:I7."""
     if rdo_num:
         _set_cell_display_value(ws, 2, 6, rdo_num)
     date_value = _parse_ru_date(rdo_date) if rdo_date else None
+    if rdo_date and date_value is None:
+        # Страховка: неверная дата не должна пропускаться молча
+        messagebox.showwarning(
+            "Внимание",
+            f"Дата РДО «{rdo_date}» указана в неверном формате, поэтому ячейки L4 и A4 не заполнены.\n\n"
+            "Исправьте дату на формат ДД.ММ.ГГГГ (например, 05.10.2026) и повторите операцию.",
+            parent=dialog_parent(parent),
+        )
     if date_value is not None:
         _set_cell_display_value(ws, 4, L_COLUMN, date_value.strftime("%d.%m.%Y"))
         _set_cell_display_value(ws, 4, 1, _format_rdo_date_words(date_value))
@@ -472,7 +481,12 @@ def name_ask_manual_combined(
         if rdo_date_entry is not None:
             rdo_date_text = rdo_date_entry.get().strip()
             if rdo_date_text and _parse_ru_date(rdo_date_text) is None:
-                messagebox.showwarning("Внимание", "Поле «Дата РДО» должно быть в формате ДД.ММ.ГГГГ.", parent=dialog)
+                messagebox.showwarning(
+                    "Внимание",
+                    f"Дата РДО «{rdo_date_text}» указана в неверном формате.\n\n"
+                    "Введите дату в формате ДД.ММ.ГГГГ (например, 05.10.2026) и исправьте поле.",
+                    parent=dialog,
+                )
                 rdo_date_entry.focus_set()
                 return
         for key, entry in entries.items():
@@ -1182,6 +1196,7 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
             rdo_header.get("RDO_NUM", ""),
             rdo_header.get("RDO_DATE", ""),
             rdo_header.get("RDO_PARTICIPANT", ""),
+            parent=parent,
         )
 
         filename_col = _find_filename_column(ws)
@@ -1447,10 +1462,12 @@ def ask_xml_payment_fields(
         current_code: str | None,
         current_det_code: str | None,
         pay_purpose: str,
+        current_analytic_code: str | None = None,
 ) -> dict[str, str] | None:
     """
-    Окно ввода «Укрупнённый код расходования», «Детализированный код расходования»
-    и «Назначение платежа» (предзаполнено из <TranscriptPP_PayPurpose>).
+    Окно ввода «Укрупнённый код расходования», «Детализированный код расходования»,
+    «Назначение платежа» (предзаполнено из <TranscriptPP_PayPurpose>) и
+    «Раздел лицевого счета» (значение попадает в <AnalyticCodePay>).
     Возвращает None при отмене.
     """
     result: dict[str, Any] = {"value": None}
@@ -1495,6 +1512,23 @@ def ask_xml_payment_fields(
     purpose_text.pack(fill=tk.X, pady=(4, 0))
     purpose_text.insert("1.0", pay_purpose)
     bind_text_paste_shortcuts(dialog, purpose_text)
+    # Tab в многострочном поле переводит фокус дальше, а не вставляет табуляцию
+    purpose_text.bind("<Tab>", lambda e: (e.widget.tk_focusNext().focus_set(), "break")[1])
+
+    frame = tk.Frame(dialog, bg=UI["bg_main"])
+    frame.pack(fill=tk.X, padx=20, pady=4)
+    analytic_hint = (
+        f"Текущее значение в XML: {current_analytic_code}" if current_analytic_code
+        else "В XML значение не указано"
+    )
+    add_label(frame, "Раздел лицевого счета",
+              f"Данные переносятся в XML-файл. {analytic_hint}. Можете оставить пустым, чтобы не менять.")
+    analytic_entry = tk.Entry(frame, width=60, exportselection=False, font=("Segoe UI", 10), bg=UI["card"],
+                              fg=UI["text"], insertbackground=UI["text"], highlightthickness=1,
+                              highlightcolor=UI["accent_primary"], highlightbackground=UI["border"], relief=tk.FLAT)
+    analytic_entry.pack(fill=tk.X, pady=(4, 0))
+    bind_entry_paste_shortcuts(dialog, analytic_entry)
+    entries["analytic_code"] = analytic_entry
 
     entries["code"].focus_set()
 
@@ -1503,6 +1537,7 @@ def ask_xml_payment_fields(
             "code": entries["code"].get().strip(),
             "det_code": entries["det_code"].get().strip(),
             "pay_purpose": purpose_text.get("1.0", "end-1c"),
+            "analytic_code": entries["analytic_code"].get().strip(),
         }
         dialog.destroy()
 
@@ -1583,11 +1618,13 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None, with_view_codes: boo
     )
     current_code = _xml_get_tag_text(template_content, "CodeObjectPayer")
     current_det_code = _xml_get_tag_text(template_content, "DetCodeObjectPayer")
+    current_analytic_code = _xml_get_tag_text(template_content, "AnalyticCodePay")
     payment_fields = ask_xml_payment_fields(
         parent,
         _xml_unescape(current_code, _xml_entities) if current_code else current_code,
         _xml_unescape(current_det_code, _xml_entities) if current_det_code else current_det_code,
         pay_purpose_initial,
+        _xml_unescape(current_analytic_code, _xml_entities) if current_analytic_code else current_analytic_code,
     )
     if payment_fields is None:
         return
@@ -1769,6 +1806,9 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None, with_view_codes: boo
     if payment_fields["det_code"]:
         header_part = _xml_replace_tag_text(header_part, "DetCodeObjectPayer",
                                             _xml_text(payment_fields["det_code"]))
+    if payment_fields["analytic_code"]:
+        header_part = _xml_replace_tag_text(header_part, "AnalyticCodePay",
+                                            _xml_text(payment_fields["analytic_code"]))
     header_part = _xml_replace_sum_after_det_code(header_part, pay_sum_str)
 
     # --- Генерация элементов <Tab_ReqODB_D07_ITEM> ---

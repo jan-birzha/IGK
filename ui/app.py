@@ -7,6 +7,7 @@ from tkinter import ttk
 from typing import Callable
 
 from config import UI
+from utils import install_global_paste_support
 from excel_module import (
     run_convert_excel_to_xml,
     run_delete_unlisted_pdfs,
@@ -26,7 +27,8 @@ class IGKNameApp:
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title("ДОСПГФ")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
+        self.root.minsize(1000, 780)
         self.root.configure(bg=UI["bg_main"])
 
         if platform.system() == "Windows":
@@ -36,6 +38,9 @@ class IGKNameApp:
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(1)), 4)
             except Exception:
                 pass
+
+        # Ctrl+V / Ctrl+М во всех полях ввода, включая всплывающие окна
+        install_global_paste_support(self.root)
 
         self._setup_styles()
         self._build_ui()
@@ -50,9 +55,10 @@ class IGKNameApp:
 
     def _center_window(self) -> None:
         self.root.update_idletasks()
-        w, h = 1000, 850
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
+        # Начальный размер; окно можно менять и разворачивать на весь экран
+        w, h = min(1200, sw - 40), min(850, sh - 80)
         x = max(0, (sw - w) // 2)
         y = max(0, (sh - h) // 2)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
@@ -304,10 +310,10 @@ class IGKNameApp:
 
         # Раздел с названием "РДО" (Таблица)
         self.dzo_tree = build_dzo_rdo_table_section(parent, (
-            ("col_b", "Номер", 100, "center"),
-            ("col_a", "Дата", 100, "center"),
-            ("col_d", "Сумма", 110, "e"),
-            ("col_m", "Сумма к оплате", 120, "e"),
+            ("col_b", "Номер", 90, "center"),
+            ("col_a", "Дата", 90, "center"),
+            ("col_d", "Сумма", 100, "e"),
+            ("col_m", "Сумма к оплате", 110, "e"),
             ("filename", "Наименование файла", 320, "w"),
         ))
 
@@ -317,6 +323,7 @@ class IGKNameApp:
 
         first_row = tk.Frame(top_cards, bg=UI["bg_main"])
         first_row.pack(fill=tk.X, pady=(0, 4))
+        first_row.columnconfigure((0, 1), weight=1, uniform="podryad_cards")
 
         # Кнопка 1: Вставка ИГК в файлы
         ModernNeonCardButton(
@@ -325,8 +332,8 @@ class IGKNameApp:
             subtitle="Добавить ИГК в PDF, JPEG, PNG",
             icon="📄",
             command=lambda: self._launch(run_igk),
-            width=344,
-        ).pack(side=tk.LEFT, padx=(0, 4))
+            width=300,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
         # Кнопка справа: Корректировка наименования файлов
         ModernNeonCardButton(
@@ -335,9 +342,9 @@ class IGKNameApp:
             subtitle="Заменить спецсимволы в именах файлов",
             icon="✏",
             command=lambda: self._launch(run_rename_files_cleanup),
-            width=360,
+            width=300,
             title_font=("Segoe UI", 9, "bold"),
-        ).pack(side=tk.LEFT)
+        ).grid(row=0, column=1, sticky="ew")
 
         # Кнопка 2: Выбор папки для РДО (как во вкладке «Работа с одним пакетом»)
         ModernNeonCardButton(
@@ -354,11 +361,11 @@ class IGKNameApp:
 
         # Раздел с названием "РДО" (Таблица)
         self.podryad_tree = build_dzo_rdo_table_section(parent, (
-            ("view", "Вид", 140, "w"),
-            ("col_b", "Номер", 100, "center"),
-            ("col_a", "Дата", 100, "center"),
-            ("col_d", "Сумма", 110, "e"),
-            ("col_m", "Сумма к оплате", 120, "e"),
+            ("view", "Вид", 120, "w"),
+            ("col_b", "Номер", 90, "center"),
+            ("col_a", "Дата", 90, "center"),
+            ("col_d", "Сумма", 100, "e"),
+            ("col_m", "Сумма к оплате", 110, "e"),
             ("filename", "Наименование файла", 320, "w"),
         ))
 
