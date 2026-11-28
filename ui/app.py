@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
-from config import UI
+from config import UI, VIEW_CHOICES
 from utils import install_global_paste_support
 from excel_module import (
     run_convert_excel_to_xml,
@@ -20,7 +20,17 @@ from excel_module import (
 )
 
 from igk_module import run_igk, run_igk_array, run_rename_files_cleanup
-from ui.widgets import (ModernNeonCardButton, build_dzo_rdo_table_section, build_filename_section)
+from ui.widgets import ModernNeonCardButton, build_dzo_rdo_table_section
+
+# Столбцы раздела «РДО» с видом документа (общие для «Работа с одним пакетом» и ДЗО «Подряд/Соб. расходы/Прибыль»)
+RDO_COLUMNS_WITH_VIEW = (
+    ("view", "Вид", 120, "w"),
+    ("col_b", "Номер", 90, "center"),
+    ("col_a", "Дата", 90, "center"),
+    ("col_d", "Сумма", 100, "e"),
+    ("col_m", "Сумма к оплате", 110, "e"),
+    ("filename", "Наименование файла", 320, "w"),
+)
 
 
 class IGKNameApp:
@@ -45,6 +55,7 @@ class IGKNameApp:
         self._setup_styles()
         self._build_ui()
         self._center_window()
+        self._maximize_window()
 
     def _setup_styles(self) -> None:
         style = ttk.Style()
@@ -62,6 +73,27 @@ class IGKNameApp:
         x = max(0, (sw - w) // 2)
         y = max(0, (sh - h) // 2)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
+
+    def _maximize_window(self) -> None:
+        """Окно разворачивается на весь экран (Windows — 'zoomed', Linux — '-zoomed')."""
+        try:
+            self.root.state("zoomed")
+        except tk.TclError:
+            try:
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                pass
+
+    def _is_maximized(self) -> bool:
+        try:
+            if self.root.state() == "zoomed":
+                return True
+        except tk.TclError:
+            pass
+        try:
+            return bool(self.root.attributes("-zoomed"))
+        except tk.TclError:
+            return False
 
     def _build_ui(self) -> None:
         # Sidebar
@@ -83,7 +115,7 @@ class IGKNameApp:
         self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
 
-        footer_lbl = tk.Label(sidebar, text="Версия 4.0 (Modern UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
+        footer_lbl = tk.Label(sidebar, text="Версия 4.1 (Modern UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
 
         # Main Content
@@ -158,21 +190,24 @@ class IGKNameApp:
             subtitle="Загрузить список всех файлов из директории в таблицу ниже",
             icon="📁",
             command=lambda: self._launch(
-                lambda p: run_name_pick_folder_and_list(p, self.filename_listbox)
+                lambda p: run_name_pick_folder_and_list(p, self.filename_tree)
             ),
         ).pack(fill=tk.X, pady=(0, 6))
 
-        self.filename_listbox = build_filename_section(parent)
-
+        # Нижняя кнопка закрепляется у нижнего края ДО таблицы, чтобы не выходить за пределы окна
         insert_frame = tk.Frame(parent, bg=UI["bg_main"])
-        insert_frame.pack(fill=tk.X, pady=(4, 0))
+        insert_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+
+        # Раздел «РДО» — такой же, как во вкладке «Подряд/Соб. расходы/Прибыль»
+        self.filename_tree = build_dzo_rdo_table_section(parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES)
+
         ModernNeonCardButton(
             insert_frame,
             text="Перенести список в РДО (Excel)",
             subtitle="Экспортировать отсортированный список файлов в целевой шаблон",
             icon="📊",
             command=lambda: self._launch(
-                lambda p: run_insert_to_rdo(p, self.filename_listbox)
+                lambda p: run_insert_to_rdo(p, self.filename_tree)
             ),
         ).pack(fill=tk.X)
 
@@ -260,7 +295,7 @@ class IGKNameApp:
             subtitle="Экспортировать сопоставленные данные в Excel",
             icon="📊",
             command=lambda: self._launch(
-                lambda p: run_dzo_insert_to_rdo(p, tree_getter(), with_view=with_view)
+                lambda p: run_dzo_insert_to_rdo(p, tree_getter(), with_view=with_view, create_copy=True)
             ),
         ).pack(fill=tk.X, pady=(0, 4))
 
@@ -360,21 +395,26 @@ class IGKNameApp:
         self._build_dzo_bottom_cards(parent, lambda: self.podryad_tree, with_view=True)
 
         # Раздел с названием "РДО" (Таблица)
-        self.podryad_tree = build_dzo_rdo_table_section(parent, (
-            ("view", "Вид", 120, "w"),
-            ("col_b", "Номер", 90, "center"),
-            ("col_a", "Дата", 90, "center"),
-            ("col_d", "Сумма", 100, "e"),
-            ("col_m", "Сумма к оплате", 110, "e"),
-            ("filename", "Наименование файла", 320, "w"),
-        ))
+        self.podryad_tree = build_dzo_rdo_table_section(parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES)
+
+    def _commit_table_edits(self) -> None:
+        """Применяет незавершённый ввод в ячейке таблицы «РДО» (если ячейка ещё в режиме редактирования)."""
+        for name in ("filename_tree", "podryad_tree", "dzo_tree"):
+            tree = getattr(self, name, None)
+            commit = getattr(tree, "commit_edit", None)
+            if commit is not None:
+                commit()
 
     def _launch(self, handler: Callable[[tk.Misc | None], None]) -> None:
+        self._commit_table_edits()
+        was_maximized = self._is_maximized()
         self.root.withdraw()
         try:
             handler(self.root)
         finally:
             self.root.deiconify()
+            if was_maximized:
+                self._maximize_window()
             self.root.lift()
             self.root.focus_force()
 

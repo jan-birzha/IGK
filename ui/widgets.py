@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import platform
 import tkinter as tk
 from tkinter import ttk
 from typing import Callable
@@ -56,7 +57,7 @@ def build_filename_section(parent_frame: tk.Widget) -> tk.Listbox:
     header_row.pack(fill=tk.X)
     tk.Label(
         header_row,
-        text="Название файла",
+        text="РДО",
         font=UI["font_section"],
         bg=UI["bg_main"],
         fg=UI["text"],
@@ -280,66 +281,364 @@ def _bind_treeview_sorting(tree: ttk.Treeview, headings: dict[str, str]) -> None
         tree.heading(col_id, command=lambda c=col_id: sort_by(c))
 
 
-def _bind_treeview_cell_editing(tree: ttk.Treeview) -> None:
-    """Двойной клик по ячейке открывает поле ввода для редактирования значения."""
-    state: dict[str, tk.Entry | None] = {"editor": None}
+_CTRL_MASK = 0x0004
+_SHIFT_MASK = 0x0001
 
-    def close_editor(save: bool) -> None:
+
+def _is_ctrl_shortcut(event: tk.Event, latin: tuple[str, ...], cyrillic: tuple[str, ...], win_keycode: int) -> bool:
+    """Ctrl + буква независимо от раскладки (латинская или русская)."""
+    if not (event.state & _CTRL_MASK):
+        return False
+    if event.keysym in latin or event.keysym in cyrillic:
+        return True
+    return platform.system() == "Windows" and getattr(event, "keycode", 0) == win_keycode
+
+
+def _is_copy_shortcut(event: tk.Event) -> bool:
+    return _is_ctrl_shortcut(event, ("c", "C"), ("Cyrillic_es", "Cyrillic_ES"), 67)
+
+
+def _is_paste_shortcut(event: tk.Event) -> bool:
+    return _is_ctrl_shortcut(event, ("v", "V"), ("Cyrillic_em", "Cyrillic_EM"), 86)
+
+
+def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tuple[str, ...]] | None = None) -> None:
+    """
+    Работа с ячейками таблицы «РДО» по аналогии с Excel:
+      * активная ячейка выделяется рамкой; выбор — мышью или стрелками клавиатуры;
+      * редактирование: двойной клик, F2 или просто начать вводить текст;
+        Enter — завершить ввод, Esc — отменить;
+      * Ctrl+C / Ctrl+V (и Ctrl+С / Ctrl+М в русской раскладке) — копирование и вставка
+        значения активной ячейки;
+      * для столбцов из combo_values поле ввода — выпадающий список с возможностью
+        ввести собственный текст.
+    Дополнительно на tree вешаются функции activate_cell(item, column_index) и commit_edit().
+    """
+    combo_values = combo_values or {}
+    columns = tuple(tree["columns"])
+    state: dict = {"item": None, "col": 0, "editor": None}
+
+    # ── Рамка активной ячейки (4 тонких фрейма поверх таблицы) ──────────
+    border_frames: list[tk.Frame] = []
+
+    def make_border() -> tk.Frame:
+        frame = tk.Frame(tree, bg="#ffffff", bd=0, highlightthickness=0)
+
+        def forward(sequence: str):
+            def handler(event: tk.Event):
+                try:
+                    tree.event_generate(sequence, x=frame.winfo_x() + event.x, y=frame.winfo_y() + event.y)
+                except tk.TclError:
+                    pass
+                return "break"
+            return handler
+
+        for seq in ("<Button-1>", "<Double-Button-1>", "<ButtonRelease-1>"):
+            frame.bind(seq, forward(seq))
+        return frame
+
+    border_frames.extend(make_border() for _ in range(4))
+
+    def hide_border() -> None:
+        for frame in border_frames:
+            frame.place_forget()
+
+    def cell_bbox(item: str, col: int):
+        try:
+            box = tree.bbox(item, f"#{col + 1}")
+        except tk.TclError:
+            return None
+        return box or None
+
+    def refresh() -> None:
+        item = state["item"]
+        if item is None or not tree.exists(item):
+            state["item"] = None
+            hide_border()
+            return
+        box = cell_bbox(item, state["col"])
+        if not box:
+            hide_border()
+            return
+        x, y, w, h = box
+        t = 2
+        top, bottom, left, right = border_frames
+        top.place(x=x, y=y, width=w, height=t)
+        bottom.place(x=x, y=y + h - t, width=w, height=t)
+        left.place(x=x, y=y, width=t, height=h)
+        right.place(x=x + w - t, y=y, width=t, height=h)
+        for frame in border_frames:
+            frame.lift()
+
+    def poll() -> None:
+        try:
+            refresh()
+            tree.after(100, poll)
+        except tk.TclError:
+            return  # таблица уничтожена
+
+    tree.after(80, poll)
+
+    # ── Активная ячейка ───────────────────────────────────────────────
+    def ensure_column_visible(col: int) -> None:
+        widths = [int(tree.column(c, "width")) for c in columns]
+        total = sum(widths)
+        view_width = tree.winfo_width()
+        if total <= view_width or total <= 0:
+            return
+        left = sum(widths[:col])
+        right = left + widths[col]
+        offset = round(tree.xview()[0] * total)
+        if left < offset:
+            tree.xview_moveto(left / total)
+        elif right > offset + view_width:
+            tree.xview_moveto(min(1.0, (right - view_width) / total))
+
+    def activate(item: str, col: int | None = None) -> None:
+        close_editor(True)
+        if not tree.exists(item):
+            return
+        state["item"] = item
+        if col is not None:
+            state["col"] = max(0, min(col, len(columns) - 1))
+        tree.selection_set(item)
+        tree.focus(item)
+        tree.see(item)
+        ensure_column_visible(state["col"])
+        tree.focus_set()
+        tree.update_idletasks()
+        refresh()
+
+    def has_active() -> bool:
+        return state["item"] is not None and tree.exists(state["item"])
+
+    def activate_default() -> bool:
+        """Если активной ячейки нет — выбирает ячейку текущей/первой строки. False — таблица пуста."""
+        if has_active():
+            return True
+        item = tree.focus() or (tree.selection() or (None,))[0]
+        if not item:
+            children = tree.get_children("")
+            item = children[0] if children else None
+        if not item:
+            return False
+        activate(item, state["col"])
+        return True
+
+    # ── Редактор ячейки ───────────────────────────────────────────────
+    def close_editor(save: bool, refocus: bool = True) -> None:
         editor = state["editor"]
         if editor is None:
             return
         state["editor"] = None
-        if save:
-            tree.set(editor.item_id, editor.column_id, editor.get())
-        editor.destroy()
-        tree.focus_set()
+        try:
+            if save and tree.exists(editor.item_id):
+                tree.set(editor.item_id, editor.column_id, editor.get())
+        finally:
+            editor.destroy()
+        if refocus:
+            tree.focus_set()
+        refresh()
 
-    def start_edit(event: tk.Event) -> str | None:
-        if tree.identify_region(event.x, event.y) != "cell":
-            return None
-        item_id = tree.identify_row(event.y)
-        column_ref = tree.identify_column(event.x)
-        if not item_id or not column_ref:
-            return None
-        column_id = tree["columns"][int(column_ref.lstrip("#")) - 1]
-        bbox = tree.bbox(item_id, column_ref)
-        if not bbox:
-            return None
+    def on_editor_focus_out(editor: tk.Widget) -> None:
+        def check() -> None:
+            if state["editor"] is not editor:
+                return
+            try:
+                focused = editor.focus_get()
+            except KeyError:
+                return  # фокус во всплывающем списке Combobox
+            except tk.TclError:
+                focused = None
+            if focused is editor:
+                return
+            close_editor(True, refocus=False)
+
+        editor.after(30, check)
+
+    def begin_edit(item: str, col: int, initial: str | None = None, open_list: bool = False) -> None:
         close_editor(True)
+        box = cell_bbox(item, col)
+        if not box:
+            return
+        x, y, width, height = box
+        column_id = columns[col]
+        values = combo_values.get(column_id)
 
-        x, y, width, height = bbox
-        editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["bg_main"], fg=UI["text"],
-                          insertbackground=UI["text"], relief=tk.FLAT, justify=tk.CENTER, highlightthickness=1,
-                          highlightcolor=UI["accent_primary"], highlightbackground=UI["accent_primary"])
-        editor.item_id = item_id
+        if values:
+            editor: tk.Widget = ttk.Combobox(tree, values=list(values), style="RDO.TCombobox",
+                                             font=("Segoe UI", 9), justify=tk.CENTER)
+        else:
+            editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["bg_main"], fg=UI["text"],
+                              insertbackground=UI["text"], relief=tk.FLAT, justify=tk.CENTER,
+                              highlightthickness=1, highlightcolor=UI["accent_primary"],
+                              highlightbackground=UI["accent_primary"])
+        editor.item_id = item
         editor.column_id = column_id
-        editor.insert(0, tree.set(item_id, column_id))
-        editor.select_range(0, tk.END)
+        if initial is None:
+            editor.insert(0, tree.set(item, column_id))
+            editor.select_range(0, tk.END)
+        else:
+            editor.insert(0, initial)
+            editor.icursor(tk.END)
         editor.place(x=x, y=y, width=width, height=height)
         editor.focus_set()
+
         bind_entry_paste_shortcuts(tree, editor)
+
+        def on_editor_ctrl(event: tk.Event):
+            # Ctrl+С в русской раскладке (латинское Ctrl+C Tk обрабатывает сам)
+            if _is_copy_shortcut(event) and event.keysym not in ("c", "C"):
+                editor.event_generate("<<Copy>>")
+                return "break"
+            return None
+
+        editor.bind("<Control-KeyPress>", on_editor_ctrl, add="+")
         editor.bind("<Return>", lambda _e: (close_editor(True), "break")[1])
         editor.bind("<KP_Enter>", lambda _e: (close_editor(True), "break")[1])
         editor.bind("<Escape>", lambda _e: (close_editor(False), "break")[1])
-        editor.bind("<FocusOut>", lambda _e: close_editor(True))
+        editor.bind("<FocusOut>", lambda _e: on_editor_focus_out(editor))
+        if values:
+            editor.bind("<<ComboboxSelected>>", lambda _e: editor.after_idle(lambda: close_editor(True)))
         state["editor"] = editor
+
+        if values and open_list:
+            def post_list() -> None:
+                if state["editor"] is editor:
+                    try:
+                        editor.tk.call("ttk::combobox::Post", str(editor))
+                    except tk.TclError:
+                        pass
+
+            editor.after(50, post_list)
+
+    # ── Обработчики событий таблицы ───────────────────────────────────
+    def column_index_at(x: int) -> int:
+        ref = tree.identify_column(x)
+        try:
+            return int(ref.lstrip("#")) - 1
+        except ValueError:
+            return -1
+
+    def on_click(event: tk.Event) -> None:
+        close_editor(True)
+        if tree.identify_region(event.x, event.y) != "cell":
+            return
+        item = tree.identify_row(event.y)
+        col = column_index_at(event.x)
+        if item and 0 <= col < len(columns):
+            state["item"] = item
+            state["col"] = col
+            tree.focus_set()
+            tree.after_idle(refresh)
+
+    def on_double_click(event: tk.Event):
+        if tree.identify_region(event.x, event.y) != "cell":
+            return None
+        item = tree.identify_row(event.y)
+        col = column_index_at(event.x)
+        if not item or not (0 <= col < len(columns)):
+            return None
+        state["item"] = item
+        state["col"] = col
+        begin_edit(item, col, open_list=True)
         return "break"
 
-    def save_before_layout_change(_event: tk.Event | None = None) -> None:
+    def sync_active_from_focus() -> None:
+        focused = tree.focus()
+        if focused:
+            state["item"] = focused
+            refresh()
+
+    def on_arrow(d_row: int, d_col: int):
+        def handler(event: tk.Event):
+            if (event.state & _SHIFT_MASK) and d_col == 0:
+                # Shift+Вверх/Вниз — стандартное расширение выделения строк
+                tree.after_idle(sync_active_from_focus)
+                return None
+            if not has_active():
+                activate_default()
+                return "break"
+            items = tree.get_children("")
+            if not items:
+                return "break"
+            index = items.index(state["item"]) if state["item"] in items else 0
+            index = max(0, min(len(items) - 1, index + d_row))
+            col = max(0, min(len(columns) - 1, state["col"] + d_col))
+            activate(items[index], col)
+            return "break"
+
+        return handler
+
+    def on_f2(_event: tk.Event):
+        if activate_default():
+            begin_edit(state["item"], state["col"], open_list=True)
+        return "break"
+
+    def on_key_press(event: tk.Event):
+        char = event.char
+        if not char or not char.isprintable():
+            return None
+        if not activate_default():
+            return None
+        begin_edit(state["item"], state["col"], initial=char)
+        return "break"
+
+    def copy_cell() -> None:
+        if not activate_default():
+            return
+        text = tree.set(state["item"], columns[state["col"]])
+        tree.clipboard_clear()
+        tree.clipboard_append(text)
+
+    def paste_cell() -> None:
+        if not activate_default():
+            return
+        try:
+            clip = tree.clipboard_get()
+        except tk.TclError:
+            return
+        first_line = clip.replace("\r\n", "\n").replace("\r", "\n").split("\n")[0].replace("\t", " ")
+        tree.set(state["item"], columns[state["col"]], first_line)
+
+    def on_ctrl_key(event: tk.Event):
+        if _is_copy_shortcut(event):
+            copy_cell()
+            return "break"
+        if _is_paste_shortcut(event):
+            paste_cell()
+            return "break"
+        # Ctrl+Alt (AltGr) может давать печатные символы — обрабатываем как обычный ввод
+        return on_key_press(event)
+
+    def close_on_layout_change(_event: tk.Event | None = None) -> None:
         close_editor(True)
 
-    tree.bind("<Double-1>", start_edit, add="+")
-    tree.bind("<Button-1>", save_before_layout_change, add="+")
-    tree.bind("<MouseWheel>", save_before_layout_change, add="+")
-    tree.bind("<Button-4>", save_before_layout_change, add="+")
-    tree.bind("<Button-5>", save_before_layout_change, add="+")
-    tree.bind("<Configure>", save_before_layout_change, add="+")
+    tree.bind("<Button-1>", on_click, add="+")
+    tree.bind("<Double-1>", on_double_click, add="+")
+    tree.bind("<Up>", on_arrow(-1, 0))
+    tree.bind("<Down>", on_arrow(1, 0))
+    tree.bind("<Left>", on_arrow(0, -1))
+    tree.bind("<Right>", on_arrow(0, 1))
+    tree.bind("<F2>", on_f2)
+    tree.bind("<KeyPress>", on_key_press, add="+")
+    tree.bind("<Control-KeyPress>", on_ctrl_key, add="+")
+    tree.bind("<MouseWheel>", close_on_layout_change, add="+")
+    tree.bind("<Button-4>", close_on_layout_change, add="+")
+    tree.bind("<Button-5>", close_on_layout_change, add="+")
+    tree.bind("<Configure>", close_on_layout_change, add="+")
+
+    tree.activate_cell = activate  # type: ignore[attr-defined]
+    tree.commit_edit = lambda: close_editor(True, refocus=False)  # type: ignore[attr-defined]
 
 
 def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
     item = tree.insert("", tk.END, values=[""] * len(tree["columns"]))
     tree.selection_set(item)
     tree.see(item)
+    activate = getattr(tree, "activate_cell", None)
+    if activate is not None:
+        activate(item)
 
 
 # ── Видимые границы строк и столбцов таблицы РДО ─────────────────────────
@@ -465,13 +764,18 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
 def build_dzo_rdo_table_section(
         parent_frame: tk.Widget,
         columns: tuple[tuple[str, str, int, str], ...],
+        view_choices: tuple[str, ...] | None = None,
 ) -> ttk.Treeview:
     """
     Создает раздел 'РДО' с тёмной стилизацией таблицы, перетаскиванием строк,
     кнопкой и клавишей Delete для удаления элементов.
     columns — кортеж (идентификатор, заголовок, ширина, выравнивание).
-    Все ячейки редактируются двойным кликом, клик по заголовку сортирует столбец,
-    ширина столбцов меняется перетаскиванием границы заголовка.
+    view_choices — готовые значения выпадающего списка для столбца «view» («Вид»);
+    при этом в ячейку можно ввести и собственный текст.
+    Активная ячейка выделяется рамкой и перемещается мышью или стрелками; ячейки
+    редактируются двойным кликом, F2 или вводом текста (Enter — завершить);
+    Ctrl+C / Ctrl+V копируют и вставляют значение ячейки. Клик по заголовку сортирует
+    столбец, ширина столбцов меняется перетаскиванием границы заголовка.
     """
     section = tk.Frame(parent_frame, bg=UI["bg_main"])
     section.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
@@ -490,8 +794,9 @@ def build_dzo_rdo_table_section(
 
     tk.Label(
         header_row,
-        text="Перетаскивайте строки мышью, чтобы изменить порядок. Delete — удалить выбранные. "
-             "Двойной клик — редактировать ячейку. Клик по заголовку — сортировка.",
+        text="Перетаскивайте строки мышью, чтобы изменить порядок. Delete — удалить выбранные строки. "
+             "Стрелки — перемещение по ячейкам. Двойной клик, F2 или ввод текста — редактировать, "
+             "Enter — завершить. Ctrl+C / Ctrl+V — копировать / вставить. Клик по заголовку — сортировка.",
         font=UI["font_footer"],
         bg=UI["bg_main"],
         fg=UI["muted"],
@@ -527,6 +832,25 @@ def build_dzo_rdo_table_section(
         font=("Segoe UI", 9, "bold")
     )
     style.map("DZO.Treeview.Heading", background=[("active", UI["card_hover"])])
+    style.configure(
+        "RDO.TCombobox",
+        fieldbackground=UI["bg_main"],
+        background=UI["card_hover"],
+        foreground=UI["text"],
+        arrowcolor=UI["text"],
+        insertcolor=UI["text"],
+        bordercolor=UI["accent_primary"],
+        selectbackground=UI["accent_primary"],
+        selectforeground="#ffffff",
+    )
+    style.map("RDO.TCombobox", fieldbackground=[("readonly", UI["bg_main"])],
+              foreground=[("readonly", UI["text"])])
+    # Цвета выпадающего списка Combobox (он создаётся самим Tk)
+    parent_frame.option_add("*TCombobox*Listbox.background", UI["card"])
+    parent_frame.option_add("*TCombobox*Listbox.foreground", UI["text"])
+    parent_frame.option_add("*TCombobox*Listbox.selectBackground", UI["accent_primary"])
+    parent_frame.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+    parent_frame.option_add("*TCombobox*Listbox.font", ("Segoe UI", 9))
     style.configure("Dark.Horizontal.TScrollbar", troughcolor=UI["card"], background=UI["border"],
                     bordercolor=UI["card"], arrowcolor=UI["text"])
 
@@ -570,7 +894,8 @@ def build_dzo_rdo_table_section(
     _bind_treeview_drag_reorder(tree)
     tree.bind("<Delete>", lambda _e: _delete_selected_treeview_items(tree))
     _bind_treeview_sorting(tree, headings)
-    _bind_treeview_cell_editing(tree)
+    combo_values = {"view": tuple(view_choices)} if view_choices and "view" in column_ids else {}
+    _bind_treeview_cell_editing(tree, combo_values)
     _install_treeview_grid(tree, UI["border"])
 
     # Нижняя панель с кнопкой удаления

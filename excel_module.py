@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -516,7 +517,61 @@ def name_ask_manual_combined(
     return result
 
 
-def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Misc | None = None) -> None:
+def name_ask_output_copy_path(source_path: str, parent: tk.Misc | None = None) -> str | None:
+    """
+    Предлагает место и имя для НОВОГО Excel-файла (исходный файл не изменяется).
+    Расширение результата всегда совпадает с расширением исходного файла, а
+    сохранить поверх исходного файла нельзя. Файл здесь не создаётся — только путь.
+    """
+    source_abs = os.path.normcase(os.path.abspath(source_path))
+    src_dir, src_name = os.path.split(os.path.abspath(source_path))
+    stem, ext = os.path.splitext(src_name)
+    initial_file = f"{stem} (копия){ext}"
+
+    while True:
+        dest = filedialog.asksaveasfilename(
+            parent=dialog_parent(parent),
+            title="Сохранить РДО как…",
+            initialdir=src_dir,
+            initialfile=initial_file,
+            defaultextension=ext,
+            filetypes=[("Excel Files", f"*{ext}")],
+        )
+        if not dest:
+            return None
+
+        root, dest_ext = os.path.splitext(dest)
+        if dest_ext.lower() != ext.lower():
+            normalized = (root if dest_ext.lower() in EXCEL_EXTENSIONS else dest) + ext
+            if os.path.exists(normalized) and not messagebox.askyesno(
+                "Подтверждение",
+                f"Файл уже существует:\n{normalized}\n\nЗаменить его?",
+                parent=dialog_parent(parent),
+            ):
+                continue
+            dest = normalized
+
+        if os.path.normcase(os.path.abspath(dest)) == source_abs:
+            messagebox.showwarning(
+                "Внимание",
+                "Нельзя сохранить поверх исходного файла.\nУкажите другое имя или папку.",
+                parent=dialog_parent(parent),
+            )
+            initial_file = f"{stem} (копия){ext}"
+            continue
+        return dest
+
+
+def _remove_file_quietly(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Misc | None = None,
+                          create_copy: bool = False) -> None:
+    """create_copy=True: исходный файл не меняется, результат сохраняется в новый файл."""
     if not HAS_WIN32:
         messagebox.showerror(
             "Ошибка",
@@ -533,6 +588,15 @@ def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Mi
     )
     if not proceed:
         return
+
+    output_path: str | None = None
+    if create_copy:
+        output_path = name_ask_output_copy_path(target_path, parent)
+        if not output_path:
+            return
+    work_path = output_path or target_path
+    copy_created = False
+    succeeded = False
 
     start_total = time.perf_counter()
     timings: list[str] = []
@@ -562,8 +626,12 @@ def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Mi
         _configure_excel_fast(excel)
         timings.append(f"Запуск Excel: {time.perf_counter() - t0:.2f}s")
 
+        if output_path:
+            shutil.copy2(target_path, output_path)
+            copy_created = True
+
         t0 = time.perf_counter()
-        workbook = _open_workbook(excel, target_path)
+        workbook = _open_workbook(excel, work_path)
         ws = workbook.Worksheets(1)
         timings.append(f"Открытие файла: {time.perf_counter() - t0:.2f}s")
 
@@ -621,6 +689,7 @@ def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Mi
 
         t0 = time.perf_counter()
         workbook.Save()
+        succeeded = True
         timings.append(f"Сохранение: {time.perf_counter() - t0:.2f}s")
 
         elapsed_total = time.perf_counter() - start_total
@@ -628,7 +697,7 @@ def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Mi
         messagebox.showinfo(
             "Готово",
             f"Данные успешно перенесены!\n"
-            f"Файл: {os.path.basename(target_path)}\n"
+            f"Файл: {work_path}\n"
             f"Строк перенесено: {data_count}\n\n"
             f"Время выполнения: {elapsed_total:.2f}s\n"
             f"{timing_report}",
@@ -649,6 +718,9 @@ def name_process_workbook(target_path: str, file_names: list[str], parent: tk.Mi
             except Exception:
                 pass
         pythoncom.CoUninitialize()
+        # Ошибка при создании нового файла — недоделанную копию не оставляем
+        if copy_created and not succeeded and output_path:
+            _remove_file_quietly(output_path)
 
 
 def _apply_manual_entries_to_workbook_array(
@@ -756,44 +828,19 @@ def run_name_array(parent: tk.Misc | None = None) -> None:
         messagebox.showinfo("Готово", f"Обработано файлов Excel: {processed} из {len(excel_files)}." + summary, parent=dialog_parent(parent))
 
 
-def run_name_pick_folder_and_list(parent: tk.Misc | None, listbox: tk.Listbox) -> None:
-    folder_path = name_select_folder(parent)
-    if not folder_path:
-        return
-
-    file_names = name_list_filenames_recursive(folder_path)
-    if not file_names:
-        messagebox.showwarning("Внимание", "В выбранной папке нет файлов.", parent=dialog_parent(parent))
-        return
-
-    listbox.delete(0, tk.END)
-    for name in file_names:
-        listbox.insert(tk.END, name)
+def run_name_pick_folder_and_list(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
+    """Кнопка «Выбор папки для РДО» во вкладке «Работа с одним пакетом»: файлы папки -> таблица «РДО»."""
+    run_podryad_select_folder_and_list(parent, tree)
 
 
-def run_insert_to_rdo(parent: tk.Misc | None, listbox: tk.Listbox) -> None:
-    if not HAS_WIN32:
-        messagebox.showerror(
-            "Ошибка",
-            "Для работы с Excel требуется Windows, Microsoft Excel и pywin32.\nУстановите: pip install pywin32",
-            parent=dialog_parent(parent),
-        )
-        return
-
-    file_names = list(listbox.get(0, tk.END))
-    if not file_names:
-        messagebox.showwarning(
-            "Внимание",
-            "Список в разделе «Название файла» пуст. Сначала нажмите «Наименование файла в РДО».",
-            parent=dialog_parent(parent),
-        )
-        return
-
-    target_path = name_select_target_file(parent)
-    if not target_path:
-        return
-
-    name_process_workbook(target_path, file_names, parent)
+def run_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
+    """
+    Кнопка «Перенести список в РДО (Excel)» во вкладке «Работа с одним пакетом».
+    Переносит все столбцы таблицы «РДО» (Вид, Номер, Дата, Сумма, Сумма к оплате,
+    Наименование файла) так же, как во вкладке ДЗО «Подряд/Соб. расходы/Прибыль».
+    Выбранный Excel-файл не изменяется: результат сохраняется в новый файл.
+    """
+    run_dzo_insert_to_rdo(parent, tree, with_view=True, create_copy=True)
 
 
 # ── Новая логика для работы с ДЗО и XML ───────────────────────────────────────
@@ -1100,7 +1147,8 @@ def _write_l_total_formula(ws, total_row: int) -> None:
         pass
 
 
-def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view: bool = False) -> None:
+def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view: bool = False,
+                          create_copy: bool = False) -> None:
     """
     Обработчик кнопки 'Перенести список в РДО (Excel)' во вкладках ДЗО
     («ФОТ» и «Подряд/Соб. расходы/Прибыль»).
@@ -1111,6 +1159,7 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
     - Перенос Дата -> J (10), Номер -> I (9), Сумма -> K (11), Сумма к оплате -> L (12),
       Название файла -> filename_col; при with_view=True также Вид -> G:H (7).
     - Сумму L15 … L(n) в ячейке L рядом с «Итого» в столбце K.
+    create_copy=True: выбранный файл не изменяется, результат сохраняется в новый файл.
     """
     if not HAS_WIN32:
         messagebox.showerror(
@@ -1146,6 +1195,15 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
     if not proceed:
         return
 
+    output_path: str | None = None
+    if create_copy:
+        output_path = name_ask_output_copy_path(target_path, parent)
+        if not output_path:
+            return
+    work_path = output_path or target_path
+    copy_created = False
+    succeeded = False
+
     # Предварительное считывание значений строки 15 для ручного ввода
     pre_read = _read_manual_row15_openpyxl(target_path)
     manual_entries: dict[int, str] = {}
@@ -1170,7 +1228,10 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
     try:
         excel = win32.DispatchEx("Excel.Application")
         _configure_excel_fast(excel)
-        workbook = _open_workbook(excel, target_path)
+        if output_path:
+            shutil.copy2(target_path, output_path)
+            copy_created = True
+        workbook = _open_workbook(excel, work_path)
         ws = workbook.Worksheets(1)
 
         # Если данные в строке 15 не считывались openpyxl
@@ -1260,7 +1321,9 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
         _write_l_total_formula(ws, l_total_row)
 
         workbook.Save()
-        messagebox.showinfo("Готово", f"Данные успешно перенесены в РДО!\nПеренесено строк: {data_count}",
+        succeeded = True
+        saved_to = f"\nФайл: {work_path}" if output_path else ""
+        messagebox.showinfo("Готово", f"Данные успешно перенесены в РДО!\nПеренесено строк: {data_count}{saved_to}",
                             parent=dialog_parent(parent))
 
     except Exception as exc:
@@ -1279,6 +1342,9 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
             except Exception:
                 pass
         pythoncom.CoUninitialize()
+        # Ошибка при создании нового файла — недоделанную копию не оставляем
+        if copy_created and not succeeded and output_path:
+            _remove_file_quietly(output_path)
 
 
 # ==============================================================================
