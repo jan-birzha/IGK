@@ -435,7 +435,7 @@ def run_rename_files_cleanup(parent: tk.Misc | None = None) -> None:
         messagebox.showinfo("Готово", summary, parent=dialog_parent(parent))
 
 
-def _process_igk_paths(paths: list[str], parent: tk.Misc | None = None) -> None:
+def _process_igk_paths(paths: list[str], parent: tk.Misc | None = None, rename_files: bool = True) -> None:
     clear_profiling_data()
     start_total = time.perf_counter()
 
@@ -448,7 +448,8 @@ def _process_igk_paths(paths: list[str], parent: tk.Misc | None = None) -> None:
     if user_text is None:
         return
 
-    paths = [rename_igk_file(p) for p in paths]
+    if rename_files:
+        paths = [rename_igk_file(p) for p in paths]
     stamp = build_stamp_text(user_text)
     font_path = resolve_arial_font_path()
     total = len(paths)
@@ -510,14 +511,16 @@ def _process_igk_paths(paths: list[str], parent: tk.Misc | None = None) -> None:
         )
 
 
-def run_igk(parent: tk.Misc | None = None) -> None:
+def run_igk(parent: tk.Misc | None = None, rename_files: bool = True) -> None:
+    """rename_files=False — вставить ИГК, не изменяя наименования файлов."""
     paths = igk_pick_files(parent)
     if not paths:
         return
-    _process_igk_paths(paths, parent)
+    _process_igk_paths(paths, parent, rename_files=rename_files)
 
 
-def run_igk_array(parent: tk.Misc | None = None) -> None:
+def run_igk_array(parent: tk.Misc | None = None, rename_files: bool = True) -> None:
+    """rename_files=False — вставить ИГК, не изменяя наименования файлов."""
     folder_path = igk_pick_folder(parent)
     if not folder_path:
         return
@@ -531,4 +534,4 @@ def run_igk_array(parent: tk.Misc | None = None) -> None:
         )
         return
 
-    _process_igk_paths(paths, parent)
+    _process_igk_paths(paths, parent, rename_files=rename_files)

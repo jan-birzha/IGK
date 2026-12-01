@@ -115,7 +115,7 @@ class IGKNameApp:
         self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
 
-        footer_lbl = tk.Label(sidebar, text="Версия 4.1 (Modern UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
+        footer_lbl = tk.Label(sidebar, text="Версия 4.2 (Modern UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
 
         # Main Content
@@ -181,7 +181,7 @@ class IGKNameApp:
             text="Вставка ИГК в файлы",
             subtitle="Добавить номер ИГК в PDF, JPEG, PNG, GIF, TIFF",
             icon="📄",
-            command=lambda: self._launch(run_igk),
+            command=lambda: self._launch(lambda p: run_igk(p, rename_files=False)),
         ).pack(fill=tk.X, pady=(0, 6))
 
         ModernNeonCardButton(
@@ -222,7 +222,7 @@ class IGKNameApp:
             text="Пакетная вставка ИГК",
             subtitle="Массовая маркировка ПУД во всех папках и подпапках выбранного каталога",
             icon="🗂",
-            command=lambda: self._launch(run_igk_array),
+            command=lambda: self._launch(lambda p: run_igk_array(p, rename_files=False)),
         ).pack(fill=tk.X, pady=(0, 8))
 
         ModernNeonCardButton(

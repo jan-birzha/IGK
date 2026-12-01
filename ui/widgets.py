@@ -194,32 +194,6 @@ class ModernNeonCardButton(tk.Canvas):
 
 # ── Вспомогательные функции для Treeview в ДЗО ─────────────────────────────
 
-def _bind_treeview_drag_reorder(tree: ttk.Treeview) -> None:
-    """Обеспечивает перетаскивание строк в Treeview с помощью мыши."""
-    state = {"drag_item": None}
-
-    def on_press(event: tk.Event) -> None:
-        item = tree.identify_row(event.y)
-        if item:
-            state["drag_item"] = item
-
-    def on_motion(event: tk.Event) -> None:
-        if not state["drag_item"]:
-            return
-        target_item = tree.identify_row(event.y)
-        if target_item and target_item != state["drag_item"]:
-            # Определяем, перемещаем выше или ниже
-            target_index = tree.index(target_item)
-            tree.move(state["drag_item"], "", target_index)
-
-    def on_release(_event: tk.Event) -> None:
-        state["drag_item"] = None
-
-    tree.bind("<Button-1>", on_press, add="+")
-    tree.bind("<B1-Motion>", on_motion, add="+")
-    tree.bind("<ButtonRelease-1>", on_release, add="+")
-
-
 def _delete_selected_treeview_items(tree: ttk.Treeview) -> None:
     """Удаляет выделенные строки из Treeview."""
     selected = tree.selection()
@@ -302,32 +276,146 @@ def _is_paste_shortcut(event: tk.Event) -> bool:
     return _is_ctrl_shortcut(event, ("v", "V"), ("Cyrillic_em", "Cyrillic_EM"), 86)
 
 
+# ── Буфер обмена в формате Excel (текст с табуляцией между столбцами и переводом строки между строками) ──
+
+def _parse_clipboard_table(text: str) -> list[list[str]]:
+    """
+    Разбирает текст из буфера обмена (Excel и др.) в таблицу строк/столбцов.
+    Столбцы разделяются табуляцией, строки — переводом строки; поля в кавычках
+    (так Excel выгружает ячейки с кавычками/переносами) разбираются корректно.
+    Завершающий перевод строки (его добавляет Excel) пустой строкой не считается.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    rows: list[list[str]] = []
+    row: list[str] = []
+    field: list[str] = []
+    in_quotes = False
+    at_field_start = True
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if in_quotes:
+            if ch == '"':
+                if i + 1 < n and text[i + 1] == '"':
+                    field.append('"')
+                    i += 2
+                    continue
+                in_quotes = False
+                i += 1
+                continue
+            field.append(ch)
+            i += 1
+            continue
+        if ch == '"' and at_field_start:
+            in_quotes = True
+            at_field_start = False
+        elif ch == "\t":
+            row.append("".join(field))
+            field = []
+            at_field_start = True
+        elif ch == "\n":
+            row.append("".join(field))
+            rows.append(row)
+            row, field = [], []
+            at_field_start = True
+        else:
+            field.append(ch)
+            at_field_start = False
+        i += 1
+    if field or row or in_quotes:
+        row.append("".join(field))
+        rows.append(row)
+    width = max((len(r) for r in rows), default=0)
+    # Ячейки таблицы однострочные — переносы и табуляции внутри ячеек заменяются пробелом
+    return [[cell.replace("\n", " ").replace("\t", " ") for cell in r] + [""] * (width - len(r)) for r in rows]
+
+
+def _format_clipboard_cell(value: str) -> str:
+    value = value.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    if '"' in value:
+        value = '"' + value.replace('"', '""') + '"'
+    return value
+
+
+def _treeview_lead_width(tree: ttk.Treeview) -> int:
+    """Ширина столбца-заголовка строк («№», #0), если он показан."""
+    if "tree" in str(tree.cget("show")):
+        return int(tree.column("#0", "width"))
+    return 0
+
+
+def _treeview_heading_height(tree: ttk.Treeview) -> int:
+    for y in range(0, 120):
+        if tree.identify_region(6, y) not in ("heading", "separator"):
+            return y
+    return 24
+
+
+def _install_row_numbers(tree: ttk.Treeview) -> None:
+    """Автонумерация строк в столбце-заголовке («№»); обновляется при любых изменениях порядка/состава строк."""
+    state: dict = {"signature": None}
+
+    def renumber() -> None:
+        items = tree.get_children("")
+        for number, item in enumerate(items, 1):
+            if str(tree.item(item, "text")) != str(number):
+                tree.item(item, text=str(number))
+        state["signature"] = items
+
+    def poll() -> None:
+        try:
+            if tree.get_children("") != state["signature"]:
+                renumber()
+            tree.after(100, poll)
+        except tk.TclError:
+            return  # таблица уничтожена
+
+    tree.after(30, poll)
+    tree.renumber_rows = renumber  # type: ignore[attr-defined]
+
+
 def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tuple[str, ...]] | None = None) -> None:
     """
-    Работа с ячейками таблицы «РДО» по аналогии с Excel:
-      * активная ячейка выделяется рамкой; выбор — мышью или стрелками клавиатуры;
+    Работа с таблицей «РДО» по аналогии с Excel:
+      * выделение ячеек: клик, протягивание мышью, Shift+клик, Shift+стрелки (диапазон);
+      * клик по номеру строки («№») выделяет строку целиком, Shift+клик — диапазон строк,
+        Ctrl+клик — добавить/убрать строку;
+      * строки перетаскиваются мышью за столбец «№» (любое число выделенных строк сразу);
+      * Ctrl+C / Ctrl+V (Ctrl+С / Ctrl+М в русской раскладке) — копирование и вставка диапазона
+        ячеек; вставка поддерживает данные из Excel (несколько ячеек, строк, столбцов);
+        одну скопированную ячейку можно вставить сразу во всю выделенную область;
+      * Delete — очищает текст в выделенных ячейках (строки остаются);
+        строки удаляются только кнопкой «Удалить выбранное»;
       * редактирование: двойной клик, F2 или просто начать вводить текст;
         Enter — завершить ввод, Esc — отменить;
-      * Ctrl+C / Ctrl+V (и Ctrl+С / Ctrl+М в русской раскладке) — копирование и вставка
-        значения активной ячейки;
       * для столбцов из combo_values поле ввода — выпадающий список с возможностью
         ввести собственный текст.
     Дополнительно на tree вешаются функции activate_cell(item, column_index) и commit_edit().
     """
     combo_values = combo_values or {}
     columns = tuple(tree["columns"])
-    state: dict = {"item": None, "col": 0, "editor": None}
+    last_col = len(columns) - 1
+    state: dict = {
+        "item": None, "col": 0,          # активная ячейка (она же «якорь» диапазона)
+        "end": None,                     # подвижный угол диапазона: (item, col)
+        "rows": set(),                   # выделенные строки
+        "c1": 0, "c2": 0,                # выделенные столбцы (от c1 до c2)
+        "editor": None,
+        "drag": None,                    # текущее перетаскивание мышью
+        "pointer": (0, 0),
+    }
 
-    # ── Рамка активной ячейки (4 тонких фрейма поверх таблицы) ──────────
-    border_frames: list[tk.Frame] = []
+    # ── Рамки выделения (тонкие фреймы поверх таблицы) ──────────────────
+    frames: list[tk.Frame] = []
 
-    def make_border() -> tk.Frame:
-        frame = tk.Frame(tree, bg="#ffffff", bd=0, highlightthickness=0)
+    def make_frame(color: str = "#ffffff") -> tk.Frame:
+        frame = tk.Frame(tree, bg=color, bd=0, highlightthickness=0)
 
         def forward(sequence: str):
             def handler(event: tk.Event):
                 try:
-                    tree.event_generate(sequence, x=frame.winfo_x() + event.x, y=frame.winfo_y() + event.y)
+                    tree.event_generate(sequence, x=frame.winfo_x() + event.x, y=frame.winfo_y() + event.y,
+                                        state=event.state)
                 except tk.TclError:
                     pass
                 return "break"
@@ -337,11 +425,18 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             frame.bind(seq, forward(seq))
         return frame
 
-    border_frames.extend(make_border() for _ in range(4))
+    drop_line = make_frame(UI["accent_hover"])
 
-    def hide_border() -> None:
-        for frame in border_frames:
-            frame.place_forget()
+    def place_rects(rects: list[tuple[int, int, int, int]]) -> None:
+        while len(frames) < len(rects):
+            frames.append(make_frame())
+        for index, frame in enumerate(frames):
+            if index < len(rects):
+                x, y, w, h = rects[index]
+                frame.place(x=x, y=y, width=max(1, w), height=max(1, h))
+                frame.lift()
+            else:
+                frame.place_forget()
 
     def cell_bbox(item: str, col: int):
         try:
@@ -350,25 +445,76 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             return None
         return box or None
 
+    def visible_rows() -> tuple[tuple[str, ...], list[tuple[int, str, tuple]]]:
+        """Все строки и список видимых: (индекс, строка, bbox)."""
+        items = tree.get_children("")
+        n = len(items)
+        visible: list[tuple[int, str, tuple]] = []
+        if not n:
+            return items, visible
+        first = min(n - 1, round(tree.yview()[0] * n))
+        start = None
+        for idx in range(max(0, first - 1), min(n, first + 4)):
+            if tree.bbox(items[idx]):
+                start = idx
+                break
+        if start is None:
+            return items, visible
+        for idx in range(start, n):
+            box = tree.bbox(items[idx])
+            if not box:
+                break
+            visible.append((idx, items[idx], box))
+        return items, visible
+
+    def col_span(probe: str, c1: int, c2: int) -> tuple[int, int]:
+        b1, b2 = cell_bbox(probe, c1), cell_bbox(probe, c2)
+        if b1 and b2:
+            return b1[0], b2[0] + b2[2]
+        lead = _treeview_lead_width(tree)
+        widths = [int(tree.column(c, "width")) for c in columns]
+        total = lead + sum(widths)
+        offset = round(tree.xview()[0] * total)
+        return lead + sum(widths[:c1]) - offset, lead + sum(widths[:c2 + 1]) - offset
+
     def refresh() -> None:
-        item = state["item"]
-        if item is None or not tree.exists(item):
-            state["item"] = None
-            hide_border()
-            return
-        box = cell_bbox(item, state["col"])
-        if not box:
-            hide_border()
-            return
-        x, y, w, h = box
-        t = 2
-        top, bottom, left, right = border_frames
-        top.place(x=x, y=y, width=w, height=t)
-        bottom.place(x=x, y=y + h - t, width=w, height=t)
-        left.place(x=x, y=y, width=t, height=h)
-        right.place(x=x + w - t, y=y, width=t, height=h)
-        for frame in border_frames:
-            frame.lift()
+        rows = state["rows"]
+        rects: list[tuple[int, int, int, int]] = []
+        items, visible = visible_rows()
+        multi = len(rows) > 1 or state["c1"] != state["c2"]
+        if visible and rows and multi:
+            n = len(items)
+            left, right = col_span(visible[0][1], state["c1"], state["c2"])
+            runs: list[list[int]] = []
+            run: list[int] | None = None
+            for pos, (_idx, item, _box) in enumerate(visible):
+                if item in rows:
+                    if run is None:
+                        run = [pos, pos]
+                        runs.append(run)
+                    else:
+                        run[1] = pos
+                else:
+                    run = None
+            for a, b in runs:
+                y0 = visible[a][2][1]
+                last_box = visible[b][2]
+                y1 = last_box[1] + last_box[3]
+                first_idx, last_idx = visible[a][0], visible[b][0]
+                rects.append((left, y0, 1, y1 - y0))
+                rects.append((right - 1, y0, 1, y1 - y0))
+                if first_idx == 0 or items[first_idx - 1] not in rows:
+                    rects.append((left, y0, right - left, 1))
+                if last_idx == n - 1 or items[last_idx + 1] not in rows:
+                    rects.append((left, y1 - 1, right - left, 1))
+        anchor = state["item"]
+        if anchor is not None and tree.exists(anchor):
+            box = cell_bbox(anchor, state["col"])
+            if box:
+                x, y, w, h = box
+                t = 2
+                rects += [(x, y, w, t), (x, y + h - t, w, t), (x, y, t, h), (x + w - t, y, t, h)]
+        place_rects(rects)
 
     def poll() -> None:
         try:
@@ -379,14 +525,49 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
 
     tree.after(80, poll)
 
-    # ── Активная ячейка ───────────────────────────────────────────────
+    # ── Выделение ─────────────────────────────────────────────────────
+    def renumber() -> None:
+        func = getattr(tree, "renumber_rows", None)
+        if func is not None:
+            func()
+
+    def selected_rows() -> list[str]:
+        rows = state["rows"]
+        return [item for item in tree.get_children("") if item in rows]
+
+    def apply_selection(rows: list[str], anchor: tuple[str, int], end: tuple[str, int], c1: int, c2: int) -> None:
+        state["rows"] = set(rows)
+        state["item"], state["col"] = anchor
+        state["end"] = end
+        state["c1"], state["c2"] = min(c1, c2), max(c1, c2)
+        tree.selection_set(rows)
+        if tree.exists(end[0]):
+            tree.focus(end[0])
+        refresh()
+
+    def rows_between(a_item: str, b_item: str) -> list[str]:
+        items = tree.get_children("")
+        ia, ib = tree.index(a_item), tree.index(b_item)
+        return list(items[min(ia, ib):max(ia, ib) + 1])
+
+    def select_cell(item: str, col: int) -> None:
+        apply_selection([item], (item, col), (item, col), col, col)
+
+    def select_range(anchor_item: str, anchor_col: int, end_item: str, end_col: int) -> None:
+        apply_selection(rows_between(anchor_item, end_item), (anchor_item, anchor_col), (end_item, end_col),
+                        anchor_col, end_col)
+
+    def select_full_rows(rows: list[str], anchor_item: str, end_item: str) -> None:
+        apply_selection(rows, (anchor_item, state["col"]), (end_item, state["col"]), 0, last_col)
+
     def ensure_column_visible(col: int) -> None:
+        lead = _treeview_lead_width(tree)
         widths = [int(tree.column(c, "width")) for c in columns]
-        total = sum(widths)
+        total = lead + sum(widths)
         view_width = tree.winfo_width()
         if total <= view_width or total <= 0:
             return
-        left = sum(widths[:col])
+        left = lead + sum(widths[:col])
         right = left + widths[col]
         offset = round(tree.xview()[0] * total)
         if left < offset:
@@ -398,13 +579,10 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         close_editor(True)
         if not tree.exists(item):
             return
-        state["item"] = item
-        if col is not None:
-            state["col"] = max(0, min(col, len(columns) - 1))
-        tree.selection_set(item)
-        tree.focus(item)
+        target_col = state["col"] if col is None else max(0, min(col, last_col))
+        select_cell(item, target_col)
         tree.see(item)
-        ensure_column_visible(state["col"])
+        ensure_column_visible(target_col)
         tree.focus_set()
         tree.update_idletasks()
         refresh()
@@ -512,63 +690,265 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
 
             editor.after(50, post_list)
 
-    # ── Обработчики событий таблицы ───────────────────────────────────
+    # ── Мышь: выделение диапазона и перетаскивание строк ──────────────
     def column_index_at(x: int) -> int:
         ref = tree.identify_column(x)
         try:
             return int(ref.lstrip("#")) - 1
         except ValueError:
-            return -1
+            return last_col if x > 0 else 0
 
-    def on_click(event: tk.Event) -> None:
-        close_editor(True)
-        if tree.identify_region(event.x, event.y) != "cell":
+    def clamped_column_at(x: int) -> int:
+        return max(0, min(column_index_at(x), last_col))
+
+    def row_at(y: int) -> str | None:
+        """Строка под y; за пределами видимых строк — ближайшая крайняя видимая."""
+        item = tree.identify_row(y)
+        if item:
+            return item
+        items, visible = visible_rows()
+        if not items:
+            return None
+        if not visible:
+            return items[-1]
+        if y < visible[0][2][1]:
+            return visible[0][1]
+        return visible[-1][1]
+
+    def gap_index_at(y: int) -> int:
+        """Позиция вставки (0..N) между строками для перетаскивания строк."""
+        item = tree.identify_row(y)
+        if item:
+            box = tree.bbox(item)
+            index = tree.index(item)
+            return index + (1 if box and y > box[1] + box[3] / 2 else 0)
+        nearest = row_at(y)
+        if nearest is None:
+            return 0
+        index = tree.index(nearest)
+        box = tree.bbox(nearest)
+        return index if box and y < box[1] else index + 1
+
+    def hide_drop_line() -> None:
+        drop_line.place_forget()
+
+    def show_drop_line(gap: int) -> None:
+        items = tree.get_children("")
+        n = len(items)
+        y = None
+        if n:
+            if gap < n:
+                box = tree.bbox(items[gap])
+                y = box[1] if box else None
+            else:
+                box = tree.bbox(items[n - 1])
+                y = box[1] + box[3] if box else None
+        if y is None:
+            hide_drop_line()
             return
+        drop_line.place(x=0, y=max(0, y - 1), width=max(1, tree.winfo_width()), height=3)
+        drop_line.lift()
+
+    def move_rows(moving: list[str], gap: int) -> None:
+        """Переносит блок строк moving (в порядке отображения) в позицию gap, сохраняя их взаимный порядок."""
+        items = list(tree.get_children(""))
+        moving_set = set(moving)
+        position = sum(1 for item in items[:gap] if item not in moving_set)
+        remaining = [item for item in items if item not in moving_set]
+        new_order = remaining[:position] + moving + remaining[position:]
+        if new_order == items:
+            return
+        # Строки по очереди ставятся на свои конечные позиции (уже стоящие на месте не трогаются)
+        current = list(items)
+        for index, item in enumerate(new_order):
+            if current[index] != item:
+                tree.move(item, "", index)
+                current.remove(item)
+                current.insert(index, item)
+        renumber()
+        refresh()
+
+    def update_cell_drag(x: int, y: int) -> None:
+        item = row_at(y)
+        if item is None or state["item"] is None or not tree.exists(state["item"]):
+            return
+        col = clamped_column_at(x)
+        if state["end"] == (item, col):
+            return
+        select_range(state["item"], state["col"], item, col)
+
+    def update_row_drag(drag: dict, y: int) -> None:
+        drag["gap"] = gap_index_at(y)
+        show_drop_line(drag["gap"])
+
+    def drag_is_live(drag: dict) -> bool:
+        return drag["mode"] == "cells" or drag.get("active", False)
+
+    def autoscroll_tick(drag: dict) -> None:
+        if state["drag"] is not drag:
+            return
+        try:
+            if drag_is_live(drag):
+                x, y = state["pointer"]
+                scrolled = False
+                if y < _treeview_heading_height(tree):
+                    tree.yview_scroll(-1, "units")
+                    scrolled = True
+                elif y > tree.winfo_height():
+                    tree.yview_scroll(1, "units")
+                    scrolled = True
+                if scrolled:
+                    tree.update_idletasks()
+                    if drag["mode"] == "cells":
+                        update_cell_drag(x, y)
+                    else:
+                        update_row_drag(drag, y)
+            tree.after(60, lambda: autoscroll_tick(drag))
+        except tk.TclError:
+            return
+
+    def start_drag(drag: dict) -> None:
+        state["drag"] = drag
+        tree.after(60, lambda: autoscroll_tick(drag))
+
+    def on_press(event: tk.Event):
+        close_editor(True)
+        region = tree.identify_region(event.x, event.y)
+        if region in ("heading", "separator", "nothing"):
+            return None  # сортировка по заголовку и изменение ширины столбцов — стандартным образом
+        tree.focus_set()
         item = tree.identify_row(event.y)
-        col = column_index_at(event.x)
-        if item and 0 <= col < len(columns):
-            state["item"] = item
-            state["col"] = col
-            tree.focus_set()
+        if not item:
+            return "break"
+        ctrl = bool(event.state & _CTRL_MASK)
+        shift = bool(event.state & _SHIFT_MASK)
+        state["pointer"] = (event.x, event.y)
+        anchor_ok = state["item"] is not None and tree.exists(state["item"])
+
+        if region == "tree":  # номер строки
+            if shift and anchor_ok:
+                select_full_rows(rows_between(state["item"], item), state["item"], item)
+            elif ctrl:
+                current = set(selected_rows())
+                if item in current:
+                    current.discard(item)
+                else:
+                    current.add(item)
+                ordered = [i for i in tree.get_children("") if i in current]
+                if item in current:
+                    select_full_rows(ordered, item, item)
+                else:
+                    anchor = ordered[-1] if ordered else item
+                    select_full_rows(ordered, anchor, anchor)
+            else:
+                selected = selected_rows()
+                if item in selected:
+                    moving, collapse = selected, item
+                else:
+                    select_full_rows([item], item, item)
+                    moving, collapse = [item], None
+                start_drag({"mode": "rows", "moving": moving, "collapse": collapse,
+                            "x0": event.x, "y0": event.y, "active": False})
             tree.after_idle(refresh)
+            return "break"
+
+        col = column_index_at(event.x)
+        if not (0 <= col <= last_col):
+            return "break"
+        if shift and anchor_ok:
+            select_range(state["item"], state["col"], item, col)
+        else:
+            select_cell(item, col)
+        start_drag({"mode": "cells"})
+        tree.after_idle(refresh)
+        return "break"
+
+    def on_motion(event: tk.Event):
+        drag = state["drag"]
+        if drag is None:
+            return None
+        state["pointer"] = (event.x, event.y)
+        if drag["mode"] == "cells":
+            update_cell_drag(event.x, event.y)
+            return "break"
+        if not drag["active"]:
+            if abs(event.x - drag["x0"]) < 4 and abs(event.y - drag["y0"]) < 4:
+                return "break"
+            drag["active"] = True
+            tree.configure(cursor="fleur")
+        update_row_drag(drag, event.y)
+        return "break"
+
+    def on_release(event: tk.Event):
+        drag = state["drag"]
+        if drag is None:
+            return None
+        state["drag"] = None
+        if drag["mode"] == "rows":
+            hide_drop_line()
+            tree.configure(cursor="")
+            if drag["active"]:
+                gap = drag.get("gap")
+                if gap is not None:
+                    move_rows(drag["moving"], gap)
+            elif drag["collapse"] is not None and tree.exists(drag["collapse"]):
+                select_full_rows([drag["collapse"]], drag["collapse"], drag["collapse"])
+        return "break"
 
     def on_double_click(event: tk.Event):
-        if tree.identify_region(event.x, event.y) != "cell":
+        state["drag"] = None
+        region = tree.identify_region(event.x, event.y)
+        if region == "tree":
+            return "break"
+        if region != "cell":
             return None
         item = tree.identify_row(event.y)
         col = column_index_at(event.x)
-        if not item or not (0 <= col < len(columns)):
+        if not item or not (0 <= col <= last_col):
             return None
-        state["item"] = item
-        state["col"] = col
+        if state["item"] != item or state["col"] != col:
+            select_cell(item, col)
         begin_edit(item, col, open_list=True)
         return "break"
 
-    def sync_active_from_focus() -> None:
-        focused = tree.focus()
-        if focused:
-            state["item"] = focused
-            refresh()
-
+    # ── Клавиатура ────────────────────────────────────────────────────
     def on_arrow(d_row: int, d_col: int):
         def handler(event: tk.Event):
-            if (event.state & _SHIFT_MASK) and d_col == 0:
-                # Shift+Вверх/Вниз — стандартное расширение выделения строк
-                tree.after_idle(sync_active_from_focus)
-                return None
             if not has_active():
                 activate_default()
                 return "break"
             items = tree.get_children("")
             if not items:
                 return "break"
+            if event.state & _SHIFT_MASK:
+                # Shift+стрелки — расширение диапазона от активной ячейки
+                end_item, end_col = state["end"] if state["end"] and tree.exists(state["end"][0]) \
+                    else (state["item"], state["col"])
+                index = max(0, min(len(items) - 1, tree.index(end_item) + d_row))
+                col = max(0, min(last_col, end_col + d_col))
+                select_range(state["item"], state["col"], items[index], col)
+                tree.see(items[index])
+                ensure_column_visible(col)
+                return "break"
             index = items.index(state["item"]) if state["item"] in items else 0
             index = max(0, min(len(items) - 1, index + d_row))
-            col = max(0, min(len(columns) - 1, state["col"] + d_col))
+            col = max(0, min(last_col, state["col"] + d_col))
             activate(items[index], col)
             return "break"
 
         return handler
+
+    def on_nav_key(_event: tk.Event):
+        # Home/End/PgUp/PgDn двигает фокус стандартным образом — выделение подстраивается под него
+        before = tree.focus()
+
+        def later() -> None:
+            now = tree.focus()
+            if now and now != before and tree.exists(now):
+                select_cell(now, state["col"])
+
+        tree.after_idle(later)
+        return None
 
     def on_f2(_event: tk.Event):
         if activate_default():
@@ -584,29 +964,86 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         begin_edit(state["item"], state["col"], initial=char)
         return "break"
 
-    def copy_cell() -> None:
-        if not activate_default():
-            return
-        text = tree.set(state["item"], columns[state["col"]])
-        tree.clipboard_clear()
-        tree.clipboard_append(text)
+    def target_rows() -> list[str]:
+        rows = selected_rows()
+        if not rows and has_active():
+            rows = [state["item"]]
+        return rows
 
-    def paste_cell() -> None:
+    def copy_selection() -> None:
         if not activate_default():
             return
+        rows = target_rows()
+        if not rows:
+            return
+        c1, c2 = state["c1"], state["c2"]
+        lines = ["\t".join(_format_clipboard_cell(str(tree.set(item, columns[c]))) for c in range(c1, c2 + 1))
+                 for item in rows]
+        tree.clipboard_clear()
+        tree.clipboard_append("\n".join(lines))
+
+    def paste_selection() -> None:
         try:
             clip = tree.clipboard_get()
         except tk.TclError:
             return
-        first_line = clip.replace("\r\n", "\n").replace("\r", "\n").split("\n")[0].replace("\t", " ")
-        tree.set(state["item"], columns[state["col"]], first_line)
+        data = _parse_clipboard_table(clip)
+        if not data or not data[0]:
+            return
+        if not tree.get_children(""):
+            tree.insert("", tk.END, values=[""] * len(columns))
+        if not activate_default():
+            return
+        h, w = len(data), len(data[0])
+        rows = target_rows()
+        c1, c2 = state["c1"], state["c2"]
+        sel_h, sel_w = len(rows), c2 - c1 + 1
+
+        cells: list[tuple[str, int, str]] = []  # (строка, столбец, значение)
+        if h == 1 and w == 1:
+            # одна ячейка (или одно значение) — заполняет всю выделенную область
+            cells = [(item, c, data[0][0]) for item in rows for c in range(c1, c2 + 1)]
+            area_rows, area_c2 = rows, c2
+        elif sel_h % h == 0 and sel_w % w == 0 and (sel_h > h or sel_w > w):
+            # область кратна размеру скопированного — размножаем
+            for ri, item in enumerate(rows):
+                for ci, c in enumerate(range(c1, c2 + 1)):
+                    cells.append((item, c, data[ri % h][ci % w]))
+            area_rows, area_c2 = rows, c2
+        else:
+            # вставка от левой верхней ячейки выделенной области; недостающие строки добавляются
+            items = list(tree.get_children(""))
+            start = items.index(rows[0]) if rows and rows[0] in items else 0
+            while len(items) < start + h:
+                items.append(tree.insert("", tk.END, values=[""] * len(columns)))
+            area_rows = items[start:start + h]
+            area_c2 = min(last_col, c1 + w - 1)  # лишние столбцы за пределами таблицы отбрасываются
+            for ri, item in enumerate(area_rows):
+                for ci in range(area_c2 - c1 + 1):
+                    cells.append((item, c1 + ci, data[ri][ci]))
+
+        for item, c, value in cells:
+            tree.set(item, columns[c], value)
+        renumber()
+        if area_rows:
+            apply_selection(list(area_rows), (area_rows[0], c1), (area_rows[-1], area_c2), c1, area_c2)
+            tree.see(area_rows[-1])
+            tree.see(area_rows[0])
+
+    def clear_selection() -> None:
+        if not activate_default():
+            return
+        c1, c2 = state["c1"], state["c2"]
+        for item in target_rows():
+            for c in range(c1, c2 + 1):
+                tree.set(item, columns[c], "")
 
     def on_ctrl_key(event: tk.Event):
         if _is_copy_shortcut(event):
-            copy_cell()
+            copy_selection()
             return "break"
         if _is_paste_shortcut(event):
-            paste_cell()
+            paste_selection()
             return "break"
         # Ctrl+Alt (AltGr) может давать печатные символы — обрабатываем как обычный ввод
         return on_key_press(event)
@@ -614,15 +1051,22 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
     def close_on_layout_change(_event: tk.Event | None = None) -> None:
         close_editor(True)
 
-    tree.bind("<Button-1>", on_click, add="+")
+    tree.bind("<Button-1>", on_press, add="+")
+    tree.bind("<B1-Motion>", on_motion, add="+")
+    tree.bind("<ButtonRelease-1>", on_release, add="+")
     tree.bind("<Double-1>", on_double_click, add="+")
     tree.bind("<Up>", on_arrow(-1, 0))
     tree.bind("<Down>", on_arrow(1, 0))
     tree.bind("<Left>", on_arrow(0, -1))
     tree.bind("<Right>", on_arrow(0, 1))
+    for key in ("<Home>", "<End>", "<Prior>", "<Next>"):
+        tree.bind(key, on_nav_key, add="+")
     tree.bind("<F2>", on_f2)
     tree.bind("<KeyPress>", on_key_press, add="+")
     tree.bind("<Control-KeyPress>", on_ctrl_key, add="+")
+    # Delete очищает текст в выделенных ячейках; строки удаляются только кнопкой «Удалить выбранное»
+    tree.bind("<Delete>", lambda _e: (clear_selection(), "break")[1])
+    tree.bind("<KP_Delete>", lambda _e: (clear_selection(), "break")[1])
     tree.bind("<MouseWheel>", close_on_layout_change, add="+")
     tree.bind("<Button-4>", close_on_layout_change, add="+")
     tree.bind("<Button-5>", close_on_layout_change, add="+")
@@ -669,7 +1113,8 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
         def forward(sequence: str):
             def handler(event: tk.Event):
                 try:
-                    tree.event_generate(sequence, x=line.winfo_x() + event.x, y=line.winfo_y() + event.y)
+                    tree.event_generate(sequence, x=line.winfo_x() + event.x, y=line.winfo_y() + event.y,
+                                        state=event.state)
                 except tk.TclError:
                     pass
                 return "break"
@@ -706,7 +1151,8 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
             if _box:
                 top = _box[1]
         columns = tree["columns"]
-        widths = [int(tree.column(col, "width")) for col in columns]
+        lead = _treeview_lead_width(tree)
+        widths = ([lead] if lead else []) + [int(tree.column(col, "width")) for col in columns]
         total = sum(widths)
         offset = round(tree.xview()[0] * total)
         line_width = max(1, min(total - offset, width))
@@ -745,6 +1191,7 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
                 tree.winfo_width(), tree.winfo_height(), len(tree.get_children("")),
                 tree.yview(), tree.xview(),
                 tuple(int(tree.column(col, "width")) for col in tree["columns"]),
+                _treeview_lead_width(tree),
             )
         except tk.TclError:
             return  # таблица уничтожена — опрос прекращается
@@ -767,15 +1214,15 @@ def build_dzo_rdo_table_section(
         view_choices: tuple[str, ...] | None = None,
 ) -> ttk.Treeview:
     """
-    Создает раздел 'РДО' с тёмной стилизацией таблицы, перетаскиванием строк,
-    кнопкой и клавишей Delete для удаления элементов.
+    Создает раздел 'РДО' с тёмной стилизацией таблицы, перетаскиванием строк
+    и кнопкой «Удалить выбранное» для удаления строк.
     columns — кортеж (идентификатор, заголовок, ширина, выравнивание).
     view_choices — готовые значения выпадающего списка для столбца «view» («Вид»);
     при этом в ячейку можно ввести и собственный текст.
-    Активная ячейка выделяется рамкой и перемещается мышью или стрелками; ячейки
-    редактируются двойным кликом, F2 или вводом текста (Enter — завершить);
-    Ctrl+C / Ctrl+V копируют и вставляют значение ячейки. Клик по заголовку сортирует
-    столбец, ширина столбцов меняется перетаскиванием границы заголовка.
+    Таблица работает как Excel: выделение диапазона ячеек, Ctrl+C / Ctrl+V (в т.ч. из/в Excel),
+    Delete очищает текст в ячейках; ячейки редактируются двойным кликом, F2 или вводом текста
+    (Enter — завершить). Строки выделяются и перетаскиваются за столбец «№». Клик по заголовку
+    сортирует столбец, ширина столбцов меняется перетаскиванием границы заголовка.
     """
     section = tk.Frame(parent_frame, bg=UI["bg_main"])
     section.pack(fill=tk.BOTH, expand=True, pady=(6, 4))
@@ -794,13 +1241,15 @@ def build_dzo_rdo_table_section(
 
     tk.Label(
         header_row,
-        text="Перетаскивайте строки мышью, чтобы изменить порядок. Delete — удалить выбранные строки. "
-             "Стрелки — перемещение по ячейкам. Двойной клик, F2 или ввод текста — редактировать, "
-             "Enter — завершить. Ctrl+C / Ctrl+V — копировать / вставить. Клик по заголовку — сортировка.",
+        text="Ячейки выделяются мышью или Shift+стрелками (диапазон). Номер строки («№») выделяет строку "
+             "(Shift/Ctrl — несколько); выделенные строки перетаскиваются мышью за «№». "
+             "Ctrl+C / Ctrl+V (в т.ч. из Excel) — копировать / вставить область. "
+             "Delete — очистить текст в выделенных ячейках; строки удаляет кнопка «Удалить выбранное». "
+             "Двойной клик, F2 или ввод текста — редактировать, Enter — завершить. Клик по заголовку — сортировка.",
         font=UI["font_footer"],
         bg=UI["bg_main"],
         fg=UI["muted"],
-        wraplength=520,
+        wraplength=760,
         justify=tk.LEFT
     ).pack(side=tk.LEFT, padx=(10, 0))
 
@@ -815,8 +1264,15 @@ def build_dzo_rdo_table_section(
         fieldbackground=UI["card"],
         borderwidth=0,
         font=("Segoe UI", 9),
-        rowheight=_centered_row_height(("Segoe UI", 9))
+        rowheight=_centered_row_height(("Segoe UI", 9)),
+        indent=0,  # строки плоские (без вложенности) — номера в столбце «№» без отступа
     )
+    # Без индикатора раскрытия (вложенных строк в таблице нет) — номер в столбце «№» стоит по центру
+    style.layout("DZO.Treeview.Item", [
+        ("Treeitem.padding", {"sticky": "nswe", "children": [
+            ("Treeitem.text", {"sticky": ""}),
+        ]}),
+    ])
     style.map(
         "DZO.Treeview",
         background=[("selected", UI["accent_primary"])],
@@ -863,11 +1319,15 @@ def build_dzo_rdo_table_section(
     tree = ttk.Treeview(
         table_frame,
         columns=column_ids,
-        show="headings",
+        show="tree headings",
         selectmode="extended",
         style="DZO.Treeview",
         height=5
     )
+
+    # Столбец «№» (#0) — номера строк: за него строки выделяются целиком и перетаскиваются
+    tree.heading("#0", text="№")
+    tree.column("#0", width=48, minwidth=48, stretch=False, anchor="center")
 
     headings: dict[str, str] = {}
     for col_id, title, width, anchor in columns:
@@ -890,10 +1350,10 @@ def build_dzo_rdo_table_section(
     scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=2, pady=2)
 
-    # Привязка перетаскивания и клавиши Delete
-    _bind_treeview_drag_reorder(tree)
-    tree.bind("<Delete>", lambda _e: _delete_selected_treeview_items(tree))
+    # Сортировка, нумерация строк, выделение/копирование/вставка ячеек и перетаскивание строк
+    # (клавиша Delete очищает текст в ячейках, строки удаляются только кнопкой «Удалить выбранное»)
     _bind_treeview_sorting(tree, headings)
+    _install_row_numbers(tree)
     combo_values = {"view": tuple(view_choices)} if view_choices and "view" in column_ids else {}
     _bind_treeview_cell_editing(tree, combo_values)
     _install_treeview_grid(tree, UI["border"])
