@@ -108,12 +108,12 @@ def build_filename_section(parent_frame: tk.Widget) -> tk.Listbox:
         action_row,
         text="Удалить выбранное",
         command=lambda: _delete_selected_listbox_items(listbox),
-        bg="#d1435b",
-        fg="#ffffff",
+        bg=UI["danger"],
+        fg=UI["on_accent"],
         relief=tk.FLAT,
         font=("Segoe UI", 8, "bold"),
-        activebackground="#b8344b",
-        activeforeground="#ffffff",
+        activebackground=UI["danger_hover"],
+        activeforeground=UI["on_accent"],
         padx=10,
         pady=2
     )
@@ -163,7 +163,7 @@ class ModernNeonCardButton(tk.Canvas):
         self.delete("all")
         self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=8, fill=UI["card"],
                                                  outline=UI["border"], width=1)
-        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["bg_main"], outline="", width=0)
+        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["accent_soft"], outline="", width=0)
 
         self.create_text(39, 36, text=self._icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
         self._title_text = self.create_text(80, 24, text=self._text, anchor="w",
@@ -408,7 +408,7 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
     # ── Рамки выделения (тонкие фреймы поверх таблицы) ──────────────────
     frames: list[tk.Frame] = []
 
-    def make_frame(color: str = "#ffffff") -> tk.Frame:
+    def make_frame(color: str = UI["accent_primary"]) -> tk.Frame:
         frame = tk.Frame(tree, bg=color, bd=0, highlightthickness=0)
 
         def forward(sequence: str):
@@ -647,7 +647,7 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             editor: tk.Widget = ttk.Combobox(tree, values=list(values), style="RDO.TCombobox",
                                              font=("Segoe UI", 9), justify=tk.CENTER)
         else:
-            editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["bg_main"], fg=UI["text"],
+            editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["card"], fg=UI["text"],
                               insertbackground=UI["text"], relief=tk.FLAT, justify=tk.CENTER,
                               highlightthickness=1, highlightcolor=UI["accent_primary"],
                               highlightbackground=UI["accent_primary"])
@@ -1253,7 +1253,7 @@ def build_dzo_rdo_table_section(
         justify=tk.LEFT
     ).pack(side=tk.LEFT, padx=(10, 0))
 
-    # Стилизация Treeview под тёмную тему (исправление белого фона!)
+    # Стилизация Treeview под светлую тему
     style = ttk.Style()
     style.theme_use("default")
 
@@ -1275,22 +1275,21 @@ def build_dzo_rdo_table_section(
     ])
     style.map(
         "DZO.Treeview",
-        background=[("selected", UI["accent_primary"])],
-        foreground=[("selected", "#ffffff")]
+        background=[("selected", UI["sel"])],
+        foreground=[("selected", UI["text"])]
     )
     style.configure(
         "DZO.Treeview.Heading",
-        background=UI["bg_main"],
+        background=UI["head"],
         foreground=UI["text"],
-        relief="solid",
-        bordercolor=UI["border"],
-        borderwidth=1,
+        relief="flat",  # у темы default рамка заголовка не красится — плоский вид без чёрных линий
+        borderwidth=0,
         font=("Segoe UI", 9, "bold")
     )
     style.map("DZO.Treeview.Heading", background=[("active", UI["card_hover"])])
     style.configure(
         "RDO.TCombobox",
-        fieldbackground=UI["bg_main"],
+        fieldbackground=UI["card"],
         background=UI["card_hover"],
         foreground=UI["text"],
         arrowcolor=UI["text"],
@@ -1299,7 +1298,7 @@ def build_dzo_rdo_table_section(
         selectbackground=UI["accent_primary"],
         selectforeground="#ffffff",
     )
-    style.map("RDO.TCombobox", fieldbackground=[("readonly", UI["bg_main"])],
+    style.map("RDO.TCombobox", fieldbackground=[("readonly", UI["card"])],
               foreground=[("readonly", UI["text"])])
     # Цвета выпадающего списка Combobox (он создаётся самим Tk)
     parent_frame.option_add("*TCombobox*Listbox.background", UI["card"])
@@ -1308,7 +1307,11 @@ def build_dzo_rdo_table_section(
     parent_frame.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
     parent_frame.option_add("*TCombobox*Listbox.font", ("Segoe UI", 9))
     style.configure("Dark.Horizontal.TScrollbar", troughcolor=UI["card"], background=UI["border"],
-                    bordercolor=UI["card"], arrowcolor=UI["text"])
+                    bordercolor=UI["card"], arrowcolor=UI["text"],
+                    lightcolor=UI["border"], darkcolor=UI["border"])
+    style.configure("Dark.Vertical.TScrollbar", troughcolor=UI["card"], background=UI["border"],
+                    bordercolor=UI["card"], arrowcolor=UI["text"],
+                    lightcolor=UI["border"], darkcolor=UI["border"])
 
     table_frame = tk.Frame(section, bg=UI["card"], highlightbackground=UI["border"], highlightthickness=1)
     table_frame.pack(fill=tk.BOTH, expand=True)
@@ -1366,12 +1369,12 @@ def build_dzo_rdo_table_section(
         action_row,
         text="Удалить выбранное",
         command=lambda: _delete_selected_treeview_items(tree),
-        bg="#d1435b",
-        fg="#ffffff",
+        bg=UI["danger"],
+        fg=UI["on_accent"],
         relief=tk.FLAT,
         font=("Segoe UI", 8, "bold"),
-        activebackground="#b8344b",
-        activeforeground="#ffffff",
+        activebackground=UI["danger_hover"],
+        activeforeground=UI["on_accent"],
         padx=10,
         pady=2
     )

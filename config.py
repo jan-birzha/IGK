@@ -1,17 +1,23 @@
 # -*- coding: utf-8 -*-
 from multiprocessing import cpu_count
 
-# ── Настройки интерфейса (Деловой синий) ───────────────────
+# ── Настройки интерфейса (светлая тема «Деловой синий») ────────
 UI = {
-    "bg_sidebar": "#0a1628",
-    "bg_main": "#0f1f36",
-    "card": "#152a47",
-    "card_hover": "#1b3558",
-    "accent_primary": "#2f81f7",
-    "accent_hover": "#58a6ff",
-    "text": "#eef4fb",
-    "muted": "#8fa7c2",
-    "border": "#24405f",
+    "bg_sidebar": "#ffffff",       # боковое меню
+    "bg_main": "#f3f6fb",          # фон окна и страниц
+    "card": "#ffffff",             # карточки, таблицы, поля ввода
+    "card_hover": "#eef4ff",       # карточка при наведении, заголовок таблицы при наведении
+    "accent_primary": "#2563eb",   # основной акцент (синий)
+    "accent_hover": "#1d4ed8",     # акцент при наведении (темнее)
+    "accent_soft": "#e3edff",      # бледно-синий фон: активный пункт меню, иконки карточек
+    "on_accent": "#ffffff",        # текст на акцентном/красном фоне
+    "text": "#14213d",
+    "muted": "#6b7a90",
+    "border": "#dbe3ef",
+    "head": "#eef2f8",             # шапка таблицы
+    "sel": "#dbe8ff",              # подсветка выделенных строк таблицы
+    "danger": "#e5484d",           # кнопка «Удалить выбранное»
+    "danger_hover": "#c93a3f",
     "font_title": ("Segoe UI", 18, "bold"),
     "font_subtitle": ("Segoe UI", 9),
     "font_card_title": ("Segoe UI", 12, "bold"),

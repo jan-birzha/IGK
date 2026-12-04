@@ -21,6 +21,7 @@ from excel_module import (
 
 from igk_module import run_igk, run_igk_array, run_rename_files_cleanup
 from ui.widgets import ModernNeonCardButton, build_dzo_rdo_table_section
+from ui.logo_data import LOGO_PNG_BASE64
 
 # Столбцы раздела «РДО» с видом документа (общие для «Работа с одним пакетом» и ДЗО «Подряд/Соб. расходы/Прибыль»)
 RDO_COLUMNS_WITH_VIEW = (
@@ -45,7 +46,7 @@ class IGKNameApp:
             try:
                 import ctypes
                 hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(1)), 4)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4)
             except Exception:
                 pass
 
@@ -104,18 +105,18 @@ class IGKNameApp:
         logo_frame = tk.Frame(sidebar, bg=UI["bg_sidebar"])
         logo_frame.pack(pady=(32, 24))
 
-        logo_icon = tk.Label(logo_frame, text="⚡", font=("icomoon", 24), fg=UI["accent_primary"], bg=UI["bg_sidebar"])
+        # Логотип вместо значка ⚡ (в нём уже есть надпись «Ростелеком», поэтому отдельный текст убран).
+        # Ссылка на PhotoImage хранится в self — иначе Tk удалит картинку сборщиком мусора.
+        self._logo_image = tk.PhotoImage(data=LOGO_PNG_BASE64)
+        logo_icon = tk.Label(logo_frame, image=self._logo_image, bg=UI["bg_sidebar"], bd=0)
         logo_icon.pack()
-
-        logo_text = tk.Label(logo_frame, text="Ростелеком", font=("Segoe UI", 16, "bold"), bg=UI["bg_sidebar"], fg=UI["text"])
-        logo_text.pack(pady=4)
 
         self.menu_buttons = []
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом", 0, pady=(10, 4))
         self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
 
-        footer_lbl = tk.Label(sidebar, text="Версия 4.2 (Modern UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
+        footer_lbl = tk.Label(sidebar, text="Версия 5.0 (Light UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
 
         # Main Content
@@ -144,9 +145,11 @@ class IGKNameApp:
             font=("Segoe UI", 9, "bold"),
             bg=UI["bg_sidebar"],
             fg=UI["muted"],
-            activebackground=UI["bg_sidebar"],
-            activeforeground=UI["text"],
+            activebackground=UI["accent_soft"],
+            activeforeground=UI["accent_primary"],
             relief=tk.FLAT,
+            bd=0,
+            highlightthickness=0,
             anchor="w",
             padx=20,
             pady=12,
@@ -159,7 +162,7 @@ class IGKNameApp:
         for i, page in enumerate(self.pages):
             if i == index:
                 page.pack(fill=tk.BOTH, expand=True)
-                self.menu_buttons[i].config(bg=UI["card"], fg=UI["accent_primary"])
+                self.menu_buttons[i].config(bg=UI["accent_soft"], fg=UI["accent_primary"])
             else:
                 page.pack_forget()
                 self.menu_buttons[i].config(bg=UI["bg_sidebar"], fg=UI["muted"])
@@ -276,7 +279,7 @@ class IGKNameApp:
         for i, frame in enumerate(self.dzo_tab_frames):
             if i == index:
                 frame.pack(fill=tk.BOTH, expand=True)
-                self.dzo_tab_buttons[i].config(bg=UI["card"], fg=UI["accent_primary"])
+                self.dzo_tab_buttons[i].config(bg=UI["accent_soft"], fg=UI["accent_primary"])
             else:
                 frame.pack_forget()
                 self.dzo_tab_buttons[i].config(bg=UI["bg_main"], fg=UI["muted"])
