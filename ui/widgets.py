@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import platform
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Callable
 
@@ -161,9 +162,9 @@ class ModernNeonCardButton(tk.Canvas):
     def _draw(self, width: int) -> None:
         self._drawn_width = width
         self.delete("all")
-        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=8, fill=UI["card"],
+        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=18, fill=UI["card"],
                                                  outline=UI["border"], width=1)
-        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=6, fill=UI["accent_soft"], outline="", width=0)
+        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=14, fill=UI["accent_soft"], outline="", width=0)
 
         self.create_text(39, 36, text=self._icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
         self._title_text = self.create_text(80, 24, text=self._text, anchor="w",
@@ -190,6 +191,113 @@ class ModernNeonCardButton(tk.Canvas):
 
     def _on_click(self, _event=None) -> None:
         self._command()
+
+
+# ── Скруглённые элементы (в Tk у стандартных кнопок и рамок скруглений нет — рисуем на Canvas) ──────────
+
+def _rounded_polygon(x1: float, y1: float, x2: float, y2: float, radius: float) -> list[float]:
+    """Точки многоугольника для tk.Canvas.create_polygon(..., smooth=True) — прямоугольник со скруглёнными углами."""
+    r = max(0.0, min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
+    return [
+        x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+        x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+        x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+    ]
+
+
+class RoundedButton(tk.Canvas):
+    """
+    Кнопка со скруглёнными углами (замена tk.Button).
+    Поддерживает config(bg=..., fg=..., text=...) и invoke(), как обычная кнопка, поэтому код,
+    который переключает цвета активного пункта меню/вкладки, работает без изменений.
+      bg / fg             — цвет заливки и текста; hover_bg / hover_fg — при наведении мыши;
+      surround            — цвет фона вокруг кнопки (по умолчанию фон родителя; нужен для «прозрачных» углов);
+      margin_x            — отступ скруглённой плашки от левого/правого края холста;
+      text_anchor="w"     — текст слева (иначе по центру), text_x — отступ текста от левого края холста.
+    """
+
+    def __init__(self, master, text: str, command: Callable[[], None], bg: str, fg: str,
+                 hover_bg: str | None = None, hover_fg: str | None = None,
+                 font: tuple = ("Segoe UI", 9, "bold"), radius: int = 8, padx: int = 14, pady: int = 6,
+                 surround: str | None = None, margin_x: int = 0, text_anchor: str = "center",
+                 text_x: int = 20, cursor: str = "hand2", **kwargs):
+        self._tkfont = tkfont.Font(master=master, font=font)
+        width = self._tkfont.measure(text) + 2 * padx + 2 * margin_x
+        height = self._tkfont.metrics("linespace") + 2 * pady
+        super().__init__(master, width=width, height=height, bg=surround or master.cget("bg"),
+                         highlightthickness=0, bd=0, cursor=cursor, **kwargs)
+        self._text, self._command = text, command
+        self._bg, self._fg = bg, fg
+        self._hover_bg, self._hover_fg = hover_bg, hover_fg
+        self._radius, self._margin_x = radius, margin_x
+        self._text_anchor, self._text_x = text_anchor, text_x
+        self._hover = False
+        self.bind("<Configure>", lambda _e: self._redraw())
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self._redraw()
+
+    def _set_hover(self, value: bool) -> None:
+        self._hover = value
+        self._redraw()
+
+    def _on_release(self, event: tk.Event) -> None:
+        if 0 <= event.x <= self.winfo_width() and 0 <= event.y <= self.winfo_height():
+            self.invoke()
+
+    def invoke(self) -> None:
+        self._command()
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        w = self.winfo_width() if self.winfo_width() > 1 else self.winfo_reqwidth()
+        h = self.winfo_height() if self.winfo_height() > 1 else self.winfo_reqheight()
+        fill = self._hover_bg if (self._hover and self._hover_bg) else self._bg
+        color = self._hover_fg if (self._hover and self._hover_fg) else self._fg
+        self.create_polygon(_rounded_polygon(self._margin_x + 1, 1, w - self._margin_x - 1, h - 1, self._radius),
+                            smooth=True, fill=fill, outline=fill)
+        if self._text_anchor == "w":
+            self.create_text(self._text_x, h / 2, text=self._text, anchor="w", font=self._tkfont, fill=color)
+        else:
+            self.create_text(w / 2, h / 2, text=self._text, anchor="center", font=self._tkfont, fill=color)
+
+    def configure(self, cnf=None, **kw):  # type: ignore[override]
+        redraw = False
+        for key, attr in (("bg", "_bg"), ("background", "_bg"), ("fg", "_fg"), ("foreground", "_fg"),
+                          ("text", "_text")):
+            if key in kw:
+                setattr(self, attr, kw.pop(key))
+                redraw = True
+        result = super().configure(cnf, **kw) if (cnf or kw) else None
+        if redraw:
+            self._redraw()
+        return result
+
+    config = configure  # type: ignore[assignment]
+
+
+class RoundedFrame(tk.Canvas):
+    """
+    Контейнер со скруглённой рамкой. Содержимое помещается в self.body (обычный tk.Frame),
+    который отступает от краёв на inset пикселей, чтобы его прямые углы не выступали за скругление.
+    """
+
+    def __init__(self, master, fill: str, border: str, surround: str, radius: int = 18, inset: int = 6,
+                 width: int = 200, height: int = 170, **kwargs):
+        super().__init__(master, bg=surround, highlightthickness=0, bd=0, width=width, height=height, **kwargs)
+        self._fill, self._border, self._radius, self._inset = fill, border, radius, inset
+        self.body = tk.Frame(self, bg=fill)
+        self._window = self.create_window(inset, inset, window=self.body, anchor="nw")
+        self.bind("<Configure>", self._on_resize)
+
+    def _on_resize(self, event: tk.Event) -> None:
+        self.delete("frame_bg")
+        self.create_polygon(_rounded_polygon(1, 1, event.width - 1, event.height - 1, self._radius),
+                            smooth=True, fill=self._fill, outline=self._border, tags="frame_bg")
+        self.tag_lower("frame_bg")
+        self.itemconfigure(self._window, width=max(1, event.width - 2 * self._inset),
+                           height=max(1, event.height - 2 * self._inset))
 
 
 # ── Вспомогательные функции для Treeview в ДЗО ─────────────────────────────
@@ -1313,8 +1421,10 @@ def build_dzo_rdo_table_section(
                     bordercolor=UI["card"], arrowcolor=UI["text"],
                     lightcolor=UI["border"], darkcolor=UI["border"])
 
-    table_frame = tk.Frame(section, bg=UI["card"], highlightbackground=UI["border"], highlightthickness=1)
-    table_frame.pack(fill=tk.BOTH, expand=True)
+    # Скруглённая рамка таблицы: сама таблица и полосы прокрутки лежат внутри table_frame (= rounded.body)
+    rounded = RoundedFrame(section, fill=UI["card"], border=UI["border"], surround=UI["bg_main"], radius=18, inset=6)
+    rounded.pack(fill=tk.BOTH, expand=True)
+    table_frame = rounded.body
 
     column_ids = tuple(col_id for col_id, _title, _width, _anchor in columns)
 
@@ -1365,33 +1475,31 @@ def build_dzo_rdo_table_section(
     action_row = tk.Frame(section, bg=UI["bg_main"])
     action_row.pack(fill=tk.X, pady=(4, 0))
 
-    del_btn = tk.Button(
+    del_btn = RoundedButton(
         action_row,
         text="Удалить выбранное",
         command=lambda: _delete_selected_treeview_items(tree),
         bg=UI["danger"],
         fg=UI["on_accent"],
-        relief=tk.FLAT,
+        hover_bg=UI["danger_hover"],
         font=("Segoe UI", 8, "bold"),
-        activebackground=UI["danger_hover"],
-        activeforeground=UI["on_accent"],
-        padx=10,
-        pady=2
+        radius=14,
+        padx=14,
+        pady=6,
     )
     del_btn.pack(side=tk.LEFT)
 
-    add_btn = tk.Button(
+    add_btn = RoundedButton(
         action_row,
         text="Добавить строку",
         command=lambda: _add_empty_treeview_row(tree),
         bg=UI["accent_primary"],
-        fg="#ffffff",
-        relief=tk.FLAT,
+        fg=UI["on_accent"],
+        hover_bg=UI["accent_hover"],
         font=("Segoe UI", 8, "bold"),
-        activebackground=UI["accent_hover"],
-        activeforeground="#ffffff",
-        padx=10,
-        pady=2
+        radius=14,
+        padx=14,
+        pady=6,
     )
     add_btn.pack(side=tk.LEFT, padx=(8, 0))
 

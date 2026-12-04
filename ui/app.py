@@ -20,7 +20,7 @@ from excel_module import (
 )
 
 from igk_module import run_igk, run_igk_array, run_rename_files_cleanup
-from ui.widgets import ModernNeonCardButton, build_dzo_rdo_table_section
+from ui.widgets import ModernNeonCardButton, RoundedButton, build_dzo_rdo_table_section
 from ui.logo_data import LOGO_PNG_BASE64
 
 # Столбцы раздела «РДО» с видом документа (общие для «Работа с одним пакетом» и ДЗО «Подряд/Соб. расходы/Прибыль»)
@@ -116,7 +116,7 @@ class IGKNameApp:
         self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
 
-        footer_lbl = tk.Label(sidebar, text="Версия 5.0 (Light UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
+        footer_lbl = tk.Label(sidebar, text="Версия 4.1 (Light UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
 
         # Main Content
@@ -139,21 +139,20 @@ class IGKNameApp:
         self._show_page(0)
 
     def _create_sidebar_btn(self, parent, text: str, index: int, **kwargs) -> None:
-        btn = tk.Button(
+        btn = RoundedButton(
             parent,
             text=text,
-            font=("Segoe UI", 9, "bold"),
+            command=lambda: self._show_page(index),
             bg=UI["bg_sidebar"],
             fg=UI["muted"],
-            activebackground=UI["accent_soft"],
-            activeforeground=UI["accent_primary"],
-            relief=tk.FLAT,
-            bd=0,
-            highlightthickness=0,
-            anchor="w",
-            padx=20,
+            hover_bg=UI["accent_soft"],
+            hover_fg=UI["accent_primary"],
+            font=("Segoe UI", 9, "bold"),
+            radius=16,
             pady=12,
-            command=lambda: self._show_page(index)
+            margin_x=12,          # плашка активного пункта не доходит до краёв меню
+            text_anchor="w",
+            text_x=24,
         )
         btn.pack(fill=tk.X, **kwargs)
         self.menu_buttons.append(btn)
@@ -247,25 +246,24 @@ class IGKNameApp:
         tabs_content = tk.Frame(parent, bg=UI["bg_main"])
         tabs_content.pack(fill=tk.BOTH, expand=True)
 
-        self.dzo_tab_buttons: list[tk.Button] = []
+        self.dzo_tab_buttons: list[RoundedButton] = []
         self.dzo_tab_frames: list[tk.Frame] = []
 
         tab_podryad = tk.Frame(tabs_content, bg=UI["bg_main"])
         tab_fot = tk.Frame(tabs_content, bg=UI["bg_main"])
         for index, (title, frame) in enumerate((("Подряд/Соб. расходы/Прибыль", tab_podryad), ("ФОТ", tab_fot))):
-            btn = tk.Button(
+            btn = RoundedButton(
                 tabs_bar,
                 text=title,
-                font=("Segoe UI", 9, "bold"),
+                command=lambda i=index: self._show_dzo_tab(i),
                 bg=UI["bg_main"],
                 fg=UI["muted"],
-                activebackground=UI["card_hover"],
-                activeforeground=UI["text"],
-                relief=tk.FLAT,
+                hover_bg=UI["card_hover"],
+                hover_fg=UI["text"],
+                font=("Segoe UI", 9, "bold"),
+                radius=14,
                 padx=16,
                 pady=6,
-                cursor="hand2",
-                command=lambda i=index: self._show_dzo_tab(i),
             )
             btn.pack(side=tk.LEFT, padx=(0, 4))
             self.dzo_tab_buttons.append(btn)
