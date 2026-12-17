@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import os
@@ -9,19 +8,30 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
 import pymupdf
+from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter
 
 from config import (
-    FONT_SIZE, MARGIN_MM, PARALLEL_MIN_FILES, PARALLEL_WORKERS,
-    PREFIX_IGK, RENAME_TO_DOT_CHARS, RENAME_TO_SPACE_CHARS, SUPPORTED_EXTENSIONS, UI
+    FONT_SIZE,
+    MARGIN_MM,
+    PARALLEL_MIN_FILES,
+    PARALLEL_WORKERS,
+    PREFIX_IGK,
+    RENAME_TO_DOT_CHARS,
+    RENAME_TO_SPACE_CHARS,
+    SUPPORTED_EXTENSIONS,
+    UI,
 )
 from utils import (
-    bind_entry_paste_shortcuts, clear_profiling_data,
-    collect_files_with_extensions_recursive, dialog_parent,
-    get_profiling_report, prepare_modal_dialog, profile_time,
-    show_modal_dialog
+    bind_entry_paste_shortcuts,
+    clear_profiling_data,
+    collect_files_with_extensions_recursive,
+    dialog_parent,
+    get_profiling_report,
+    prepare_modal_dialog,
+    profile_time,
+    show_modal_dialog,
 )
 
 try:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import os
@@ -6,8 +5,9 @@ import platform
 import threading
 import time
 import tkinter as tk
+from collections.abc import Callable
 from functools import wraps
-from typing import Any, Callable
+from typing import Any
 
 from config import ENABLE_PROFILING, UI
 

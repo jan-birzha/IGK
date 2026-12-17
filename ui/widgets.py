@@ -1,12 +1,12 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import datetime as dt
 import platform
 import tkinter as tk
+from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
 from tkinter import font as tkfont
 from tkinter import ttk
-from typing import Callable
 
 from config import UI
 from utils import bind_entry_paste_shortcuts
@@ -307,8 +307,67 @@ def _delete_selected_treeview_items(tree: ttk.Treeview) -> None:
     selected = tree.selection()
     if not selected:
         return
-    for item in selected:
-        tree.delete(item)
+    with _undo_group(tree):
+        for item in selected:
+            tree.delete(item)
+    tree.focus_set()  # чтобы Ctrl+Z сразу после удаления сработал в таблице
+
+
+# ── Отмена действий (Ctrl+Z) ─────────────────────────────────────────────
+
+_UNDO_LIMIT = 100  # как в Excel
+
+
+def _undo_group(tree: ttk.Treeview):
+    """Всё, что изменено в таблице внутри блока, отменяется одним нажатием Ctrl+Z."""
+    group = getattr(tree, "undo_group", None)
+    return group() if group is not None else nullcontext()
+
+
+def _install_undo_history(tree: ttk.Treeview) -> None:
+    """Вешает на таблицу undo_group() и undo(): история состояний (строки, их порядок и тексты ячеек)."""
+    columns = tuple(tree["columns"])
+    history: list[tuple] = []
+    state = {"depth": 0}
+
+    def snapshot() -> tuple:
+        return tuple((item, tuple(str(tree.set(item, col)) for col in columns))
+                     for item in tree.get_children(""))
+
+    @contextmanager
+    def group():
+        before = snapshot() if state["depth"] == 0 else None
+        state["depth"] += 1
+        try:
+            yield
+        finally:
+            state["depth"] -= 1
+            if before is not None and snapshot() != before:
+                history.append(before)
+                del history[:-_UNDO_LIMIT]
+
+    def undo() -> bool:
+        if not history:
+            return False
+        previous = history.pop()
+        keep = {item for item, _values in previous}
+        for item in tree.get_children(""):
+            if item not in keep:
+                tree.delete(item)
+        for index, (item, values) in enumerate(previous):
+            if tree.exists(item):
+                tree.item(item, values=values)
+                tree.move(item, "", index)
+            else:
+                tree.insert("", index, iid=item, values=values)
+        for name in ("renumber_rows", "reset_sort"):
+            func = getattr(tree, name, None)
+            if func is not None:
+                func()
+        return True
+
+    tree.undo_group = group  # type: ignore[attr-defined]
+    tree.undo = undo  # type: ignore[attr-defined]
 
 
 # ── Редактирование и сортировка ячеек Treeview ───────────────────────────
@@ -351,13 +410,22 @@ def _bind_treeview_sorting(tree: ttk.Treeview, headings: dict[str, str]) -> None
         descending = state["column"] == column and not state["descending"]
         items = list(tree.get_children(""))
         items.sort(key=lambda item: _treeview_sort_key(tree.set(item, column)), reverse=descending)
-        for index, item in enumerate(items):
-            tree.move(item, "", index)
+        with _undo_group(tree):
+            for index, item in enumerate(items):
+                tree.move(item, "", index)
         state["column"] = column
         state["descending"] = descending
         for col_id, title in headings.items():
             arrow = (" ▼" if descending else " ▲") if col_id == column else ""
             tree.heading(col_id, text=title + arrow)
+
+    def reset_sort() -> None:
+        state["column"] = None
+        state["descending"] = False
+        for col_id, title in headings.items():
+            tree.heading(col_id, text=title)
+
+    tree.reset_sort = reset_sort  # type: ignore[attr-defined]
 
     for col_id in headings:
         tree.heading(col_id, command=lambda c=col_id: sort_by(c))
@@ -382,6 +450,11 @@ def _is_copy_shortcut(event: tk.Event) -> bool:
 
 def _is_paste_shortcut(event: tk.Event) -> bool:
     return _is_ctrl_shortcut(event, ("v", "V"), ("Cyrillic_em", "Cyrillic_EM"), 86)
+
+
+def _is_undo_shortcut(event: tk.Event) -> bool:
+    # Ctrl+Z / Ctrl+Я
+    return _is_ctrl_shortcut(event, ("z", "Z"), ("Cyrillic_ya", "Cyrillic_YA"), 90)
 
 
 # ── Буфер обмена в формате Excel (текст с табуляцией между столбцами и переводом строки между строками) ──
@@ -453,7 +526,7 @@ def _treeview_lead_width(tree: ttk.Treeview) -> int:
 
 
 def _treeview_heading_height(tree: ttk.Treeview) -> int:
-    for y in range(0, 120):
+    for y in range(120):
         if tree.identify_region(6, y) not in ("heading", "separator"):
             return y
     return 24
@@ -719,7 +792,8 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         state["editor"] = None
         try:
             if save and tree.exists(editor.item_id):
-                tree.set(editor.item_id, editor.column_id, editor.get())
+                with _undo_group(tree):
+                    tree.set(editor.item_id, editor.column_id, editor.get())
         finally:
             editor.destroy()
         if refocus:
@@ -776,6 +850,11 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             # Ctrl+С в русской раскладке (латинское Ctrl+C Tk обрабатывает сам)
             if _is_copy_shortcut(event) and event.keysym not in ("c", "C"):
                 editor.event_generate("<<Copy>>")
+                return "break"
+            # Ctrl+Z во время ввода — вернуть текст ячейки, который был до редактирования
+            if _is_undo_shortcut(event):
+                editor.delete(0, tk.END)
+                editor.insert(0, tree.set(editor.item_id, editor.column_id))
                 return "break"
             return None
 
@@ -868,11 +947,12 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             return
         # Строки по очереди ставятся на свои конечные позиции (уже стоящие на месте не трогаются)
         current = list(items)
-        for index, item in enumerate(new_order):
-            if current[index] != item:
-                tree.move(item, "", index)
-                current.remove(item)
-                current.insert(index, item)
+        with _undo_group(tree):
+            for index, item in enumerate(new_order):
+                if current[index] != item:
+                    tree.move(item, "", index)
+                    current.remove(item)
+                    current.insert(index, item)
         renumber()
         refresh()
 
@@ -1056,7 +1136,6 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
                 select_cell(now, state["col"])
 
         tree.after_idle(later)
-        return None
 
     def on_f2(_event: tk.Event):
         if activate_default():
@@ -1138,20 +1217,38 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             tree.see(area_rows[-1])
             tree.see(area_rows[0])
 
+    def paste_with_undo() -> None:
+        with _undo_group(tree):
+            paste_selection()
+
+    def undo_last() -> None:
+        if not tree.undo():
+            return
+        rows = [item for item in tree.get_children("") if item in state["rows"]]
+        state["rows"] = set(rows)
+        if state["item"] is not None and not tree.exists(state["item"]):
+            state["item"] = None
+        tree.selection_set(rows)
+        refresh()
+
     def clear_selection() -> None:
         if not activate_default():
             return
         c1, c2 = state["c1"], state["c2"]
-        for item in target_rows():
-            for c in range(c1, c2 + 1):
-                tree.set(item, columns[c], "")
+        with _undo_group(tree):
+            for item in target_rows():
+                for c in range(c1, c2 + 1):
+                    tree.set(item, columns[c], "")
 
     def on_ctrl_key(event: tk.Event):
         if _is_copy_shortcut(event):
             copy_selection()
             return "break"
         if _is_paste_shortcut(event):
-            paste_selection()
+            paste_with_undo()
+            return "break"
+        if _is_undo_shortcut(event):
+            undo_last()
             return "break"
         # Ctrl+Alt (AltGr) может давать печатные символы — обрабатываем как обычный ввод
         return on_key_press(event)
@@ -1185,7 +1282,8 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
 
 
 def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
-    item = tree.insert("", tk.END, values=[""] * len(tree["columns"]))
+    with _undo_group(tree):
+        item = tree.insert("", tk.END, values=[""] * len(tree["columns"]))
     tree.selection_set(item)
     tree.see(item)
     activate = getattr(tree, "activate_cell", None)
@@ -1233,7 +1331,7 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
         return line
 
     def heading_height() -> int:
-        for y in range(0, 120):
+        for y in range(120):
             if tree.identify_region(6, y) not in ("heading", "separator"):
                 return y
         return 24
@@ -1353,7 +1451,8 @@ def build_dzo_rdo_table_section(
              "(Shift/Ctrl — несколько); выделенные строки перетаскиваются мышью за «№». "
              "Ctrl+C / Ctrl+V (в т.ч. из Excel) — копировать / вставить область. "
              "Delete — очистить текст в выделенных ячейках; строки удаляет кнопка «Удалить выбранное». "
-             "Двойной клик, F2 или ввод текста — редактировать, Enter — завершить. Клик по заголовку — сортировка.",
+             "Двойной клик, F2 или ввод текста — редактировать, Enter — завершить. Клик по заголовку — сортировка. "
+             "Ctrl+Z (Ctrl+Я) — отменить действие.",
         font=UI["font_footer"],
         bg=UI["bg_main"],
         fg=UI["muted"],
@@ -1465,6 +1564,7 @@ def build_dzo_rdo_table_section(
 
     # Сортировка, нумерация строк, выделение/копирование/вставка ячеек и перетаскивание строк
     # (клавиша Delete очищает текст в ячейках, строки удаляются только кнопкой «Удалить выбранное»)
+    _install_undo_history(tree)
     _bind_treeview_sorting(tree, headings)
     _install_row_numbers(tree)
     combo_values = {"view": tuple(view_choices)} if view_choices and "view" in column_ids else {}

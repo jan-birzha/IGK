@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from multiprocessing import cpu_count
 
 # ── Настройки интерфейса (светлая тема «Деловой синий») ────────

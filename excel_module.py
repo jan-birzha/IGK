@@ -1,21 +1,36 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import os
 import shutil
 import time
 import tkinter as tk
+from contextlib import nullcontext
 from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 from config import (
-    DATA_START_ROW, DEFAULT_FILENAME_COL, DEFAULT_TOTAL_COL, EXCEL_EXTENSIONS,
-    L6_L7_FIELDS, L_COLUMN, MANUAL_ROW15_COLS, MANUAL_ROW15_FIELDS, R_COLUMN,
-    RDO_HEADER_FIELDS, UI, XL_CALCULATION_MANUAL, XL_SHIFT_DOWN, XL_TEXT_FORMAT
+    DATA_START_ROW,
+    DEFAULT_FILENAME_COL,
+    DEFAULT_TOTAL_COL,
+    EXCEL_EXTENSIONS,
+    L6_L7_FIELDS,
+    L_COLUMN,
+    MANUAL_ROW15_COLS,
+    MANUAL_ROW15_FIELDS,
+    R_COLUMN,
+    RDO_HEADER_FIELDS,
+    UI,
+    XL_CALCULATION_MANUAL,
+    XL_SHIFT_DOWN,
+    XL_TEXT_FORMAT,
 )
 from utils import (
-    bind_entry_paste_shortcuts, bind_text_paste_shortcuts, collect_files_with_extensions_recursive,
-    dialog_parent, prepare_modal_dialog, show_modal_dialog
+    bind_entry_paste_shortcuts,
+    bind_text_paste_shortcuts,
+    collect_files_with_extensions_recursive,
+    dialog_parent,
+    prepare_modal_dialog,
+    show_modal_dialog,
 )
 
 try:
@@ -318,6 +333,11 @@ _RU_MONTHS_GENITIVE = (
 XL_H_ALIGN_CENTER = -4108
 
 
+def _normalize_date_text(text: str) -> str:
+    """Дата при переносе в Excel: знаки «/» и «,» заменяются на точку."""
+    return text.replace("/", ".").replace(",", ".")
+
+
 def _parse_ru_date(text: str) -> dt.date | None:
     try:
         return dt.datetime.strptime(text.strip(), "%d.%m.%Y").date()
@@ -356,6 +376,25 @@ def _apply_rdo_header_fields(ws, rdo_num: str, rdo_date: str, participant: str,
         _set_cell_display_value(ws, 6, 5, participant)
 
 
+def _pack_rdo_date_entry(frame: tk.Frame, entry: tk.Entry, use_today: tk.BooleanVar) -> None:
+    """Поле «Дата РДО» и справа от него галочка «Текущая дата» (при ней поле неактивно)."""
+    row = tk.Frame(frame, bg=UI["bg_main"])
+    row.pack(fill=tk.X, pady=(4, 0))
+
+    def sync_state() -> None:
+        entry.configure(state=tk.DISABLED if use_today.get() else tk.NORMAL)
+
+    tk.Checkbutton(
+        row, text="Текущая дата", variable=use_today, command=sync_state,
+        bg=UI["bg_main"], fg=UI["text"], activebackground=UI["bg_main"], activeforeground=UI["text"],
+        selectcolor=UI["card"], font=("Segoe UI", 9),
+    ).pack(side=tk.RIGHT, padx=(8, 0))
+    entry.configure(disabledbackground=UI["head"], disabledforeground=UI["muted"])
+    entry.pack(in_=row, side=tk.LEFT, fill=tk.X, expand=True)
+    entry.lift()  # поле создано раньше строки-контейнера — поднимаем его поверх неё
+    sync_state()
+
+
 def name_ask_manual_combined(
         parent: tk.Misc | None,
         title: str,
@@ -384,6 +423,7 @@ def name_ask_manual_combined(
     ).pack(padx=20, pady=(16, 12))
 
     entries: dict[Any, tk.Entry] = {}
+    use_today = tk.BooleanVar(master=dialog, value=True)  # галочка «Текущая дата» у поля «Дата РДО»
 
     for col, cell_label, prompt in fields:
         frame = tk.Frame(dialog, bg=UI["bg_main"])
@@ -467,7 +507,10 @@ def name_ask_manual_combined(
             entry = tk.Entry(frame, width=50, exportselection=False, font=("Segoe UI", 10), bg=UI["card"],
                              fg=UI["text"], insertbackground=UI["text"], highlightthickness=1,
                              highlightcolor=UI["accent_primary"], highlightbackground=UI["border"], relief=tk.FLAT)
-            entry.pack(fill=tk.X, pady=(4, 0))
+            if key == "RDO_DATE":
+                _pack_rdo_date_entry(frame, entry, use_today)
+            else:
+                entry.pack(fill=tk.X, pady=(4, 0))
             bind_entry_paste_shortcuts(dialog, entry)
             entries[key] = entry
 
@@ -479,8 +522,8 @@ def name_ask_manual_combined(
 
     def on_ok() -> None:
         rdo_date_entry = entries.get("RDO_DATE")
-        if rdo_date_entry is not None:
-            rdo_date_text = rdo_date_entry.get().strip()
+        if rdo_date_entry is not None and not use_today.get():
+            rdo_date_text = _normalize_date_text(rdo_date_entry.get().strip())
             if rdo_date_text and _parse_ru_date(rdo_date_text) is None:
                 messagebox.showwarning(
                     "Внимание",
@@ -492,6 +535,10 @@ def name_ask_manual_combined(
                 return
         for key, entry in entries.items():
             result[key] = entry.get().strip()
+            if key in (2, "RDO_DATE"):  # «Дата ДД» и «Дата РДО»
+                result[key] = _normalize_date_text(result[key])
+        if rdo_date_entry is not None and use_today.get():
+            result["RDO_DATE"] = dt.date.today().strftime("%d.%m.%Y")
         dialog.destroy()
 
     ok_btn = tk.Label(
@@ -845,8 +892,6 @@ def run_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
 
 # ── Новая логика для работы с ДЗО и XML ───────────────────────────────────────
 
-import xml.etree.ElementTree as ET
-from xml.dom import minidom
 
 
 def dzo_select_folder_and_excel(parent: tk.Misc | None = None) -> tuple[str | None, str | None]:
@@ -861,6 +906,7 @@ def dzo_select_folder_and_excel(parent: tk.Misc | None = None) -> tuple[str | No
 
 
 import datetime as dt
+
 
 def _format_excel_date(val: object) -> str:
     """Вспомогательная функция для форматирования даты в ДД.ММ.ГГГГ."""
@@ -1040,6 +1086,11 @@ def _insert_tree_row(tree: ttk.Treeview, values_by_column: dict[str, str]) -> No
     tree.insert("", tk.END, values=values)
 
 
+def _tree_undo_group(tree: ttk.Treeview):
+    group = getattr(tree, "undo_group", None)
+    return group() if group is not None else nullcontext()
+
+
 def _tree_cell(tree: ttk.Treeview, item: str, column: str) -> str:
     if column not in tree["columns"]:
         return ""
@@ -1061,10 +1112,12 @@ def run_podryad_select_folder_and_list(parent: tk.Misc | None, tree: ttk.Treevie
         messagebox.showwarning("Внимание", "В выбранной папке нет файлов.", parent=dialog_parent(parent))
         return
 
-    for item in tree.get_children():
-        tree.delete(item)
-    for name in file_names:
-        _insert_tree_row(tree, {"filename": name})
+    with _tree_undo_group(tree):
+        for item in tree.get_children():
+            tree.delete(item)
+        for name in file_names:
+            _insert_tree_row(tree, {"filename": name})
+    tree.after(100, tree.focus_set)
 
 
 def run_dzo_select_folder_and_process(parent: tk.Misc | None, tree: ttk.Treeview) -> None:
@@ -1083,11 +1136,13 @@ def run_dzo_select_folder_and_process(parent: tk.Misc | None, tree: ttk.Treeview
         matched_data = match_dzo_data(excel_rows, filenames)
 
         # Очистка и заполнение таблицы РДО
-        for item in tree.get_children():
-            tree.delete(item)
+        with _tree_undo_group(tree):
+            for item in tree.get_children():
+                tree.delete(item)
 
-        for row in matched_data:
-            _insert_tree_row(tree, dict(zip(("col_a", "col_b", "col_d", "col_m", "filename"), row)))
+            for row in matched_data:
+                _insert_tree_row(tree, dict(zip(("col_a", "col_b", "col_d", "col_m", "filename"), row)))
+        tree.after(100, tree.focus_set)
 
     except Exception as exc:
         messagebox.showerror("Ошибка", f"Не удалось обработать файлы:\n{exc}", parent=dialog_parent(parent))
@@ -1147,6 +1202,35 @@ def _write_l_total_formula(ws, total_row: int) -> None:
         pass
 
 
+def _find_append_position(ws, filename_col: int) -> tuple[int | None, int | None]:
+    """
+    Возвращает (последняя заполненная строка данных, строка «Итого»).
+    Первое значение None — данных с 15-й строки нет (пустой шаблон).
+    Заполненной считается строка с номером, датой, названием файла или ненулевой суммой.
+    """
+    used = ws.UsedRange
+    last_used = used.Row + used.Rows.Count - 1
+
+    def value_at(row: int, col: int) -> object:
+        return _cell_target_range(ws.Cells(row, col)).Cells(1, 1).Value
+
+    def is_filled(row: int) -> bool:
+        if any(_cell_text(value_at(row, col)) for col in (9, 10, filename_col)):
+            return True
+        return any(_cell_text(value_at(row, col)) not in ("", "0", "0.0") for col in (11, L_COLUMN))
+
+    total_row = next((r for r in range(DATA_START_ROW, last_used + 1)
+                      if _cell_text(value_at(r, 11)).lower() == "итого"), None)
+    if total_row is not None:
+        last_data = next((r for r in range(total_row - 1, DATA_START_ROW - 1, -1) if is_filled(r)), None)
+    else:
+        row = DATA_START_ROW
+        while row <= last_used and is_filled(row):
+            row += 1
+        last_data = row - 1 if row > DATA_START_ROW else None
+    return last_data, total_row
+
+
 def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view: bool = False,
                           create_copy: bool = False) -> None:
     """
@@ -1159,6 +1243,8 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
     - Перенос Дата -> J (10), Номер -> I (9), Сумма -> K (11), Сумма к оплате -> L (12),
       Название файла -> filename_col; при with_view=True также Вид -> G:H (7).
     - Сумму L15 … L(n) в ячейке L рядом с «Итого» в столбце K.
+    - Если в файле уже есть строки данных, новые добавляются после последней из них,
+      а «Итого» и всё, что ниже, сдвигаются вниз.
     create_copy=True: выбранный файл не изменяется, результат сохраняется в новый файл.
     """
     if not HAS_WIN32:
@@ -1263,37 +1349,53 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
         filename_col = _find_filename_column(ws)
         total_search_row = DATA_START_ROW + 1
         total_col = _find_total_column(ws, total_search_row)
-        total_row = DATA_START_ROW + data_count
+        last_data_row, existing_total_row = _find_append_position(ws, filename_col)
+        append = last_data_row is not None
+        first_row = last_data_row + 1 if append else DATA_START_ROW
+        total_row = first_row + data_count
 
-        # Проверка и установка базового номера в A15
-        cell_a15_value = ws.Cells(DATA_START_ROW, 1).Value
-        is_numeric, base_value = _is_numeric_value(cell_a15_value)
-        if not is_numeric or base_value == 0:
+        # Проверка и установка базового номера в A15 (при добавлении — продолжение нумерации)
+        number_row = last_data_row if append else DATA_START_ROW
+        is_numeric, base_value = _is_numeric_value(ws.Cells(number_row, 1).Value)
+        if append:
+            if not is_numeric:
+                base_value = float(last_data_row - DATA_START_ROW + 1)
+            base_value += 1
+        elif not is_numeric or base_value == 0:
             base_value = 1.0
             ws.Cells(DATA_START_ROW, 1).Value = 1
 
-        _unmerge_row_cells(ws, 18, ("A",))
-        _unmerge_row_cells(ws, 19, ("A",))
+        if not append:
+            _unmerge_row_cells(ws, 18, ("A",))
+            _unmerge_row_cells(ws, 19, ("A",))
 
         # Вставка дополнительного количества строк
-        if data_count >= 2:
-            insert_count = data_count - 1
-            source_row = ws.Rows(DATA_START_ROW)
-            target_rows = ws.Rows(f"{DATA_START_ROW + 1}:{DATA_START_ROW + insert_count}")
+        insert_count = data_count if append else data_count - 1
+        if insert_count >= 1:
+            template_row = last_data_row if append else DATA_START_ROW
+            source_row = ws.Rows(template_row)
+            target_rows = ws.Rows(f"{template_row + 1}:{template_row + insert_count}")
             source_row.Copy()
             target_rows.Insert(Shift=XL_SHIFT_DOWN)
             excel.CutCopyMode = False
 
+        if append:
+            # Новые строки — копии последней: убираем из них перенесённые ранее значения
+            for r in range(first_row, total_row):
+                for col in (7, 9, 10, 11, L_COLUMN, filename_col):
+                    _cell_target_range(ws.Cells(r, col)).ClearContents()
+                _apply_manual_row_entries(ws, r, manual_entries)
+
         # Заполнение основных данных ДЗО по столбцам
         for idx, row in enumerate(rows_data):
-            r = DATA_START_ROW + idx
+            r = first_row + idx
             val_a, val_b, val_d, fname = row["col_a"], row["col_b"], row["col_d"], row["filename"]
 
             if with_view:
                 _set_cell_display_value(ws, r, 7, row["view"])  # Столбцы G:H (Вид)
 
             _set_cell_display_value(ws, r, 9, str(val_b))  # Столбец I (Номер)
-            _set_cell_display_value(ws, r, 10, str(val_a))  # Столбец J (Дата)
+            _set_cell_display_value(ws, r, 10, _normalize_date_text(str(val_a)))  # Столбец J (Дата)
 
             # --- ЗАПИСЬ СУММЫ В ЧИСЛОВОМ ФОРМАТЕ (Столбец K / 11) ---
             _write_numeric_cell(ws, r, 11, val_d)
@@ -1303,8 +1405,8 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
 
             _set_cell_display_value(ws, r, filename_col, str(fname))  # Наименование файла
 
-        # Заполнение итоговой строки при малом кол-ве элементов
-        if 1 <= data_count <= 5:
+        # Заполнение итоговой строки при малом кол-ве элементов (имеющуюся «Итого» не дублируем)
+        if 1 <= data_count <= 5 and not (append and existing_total_row):
             total_cell = ws.Cells(total_row, total_col)
             if total_cell.MergeCells:
                 total_cell.MergeArea.Cells(1, 1).Value = "Итого"
@@ -1312,12 +1414,16 @@ def run_dzo_insert_to_rdo(parent: tk.Misc | None, tree: ttk.Treeview, with_view:
                 total_cell.Value = "Итого"
 
         # Нумерация по порядку (1, 2, 3...) в столбце A для всех созданных строк
-        if data_count >= 2:
-            col_a_values = [int(base_value + i) for i in range(1, data_count)]
-            _write_column_values(ws, DATA_START_ROW + 1, 1, col_a_values)
+        number_from = 0 if append else 1
+        if data_count > number_from:
+            col_a_values = [int(base_value + i) for i in range(number_from, data_count)]
+            _write_column_values(ws, first_row + number_from, 1, col_a_values)
 
         # Сумма столбца L (L15 … предпоследняя строка) в ячейке L рядом с «Итого» в столбце K
-        l_total_row = _find_total_row_in_column_k(ws, DATA_START_ROW + data_count, total_row)
+        if append and existing_total_row:
+            l_total_row = existing_total_row + data_count
+        else:
+            l_total_row = _find_total_row_in_column_k(ws, total_row, total_row)
         _write_l_total_formula(ws, l_total_row)
 
         workbook.Save()
@@ -1492,7 +1598,7 @@ def _xml_replace_tag_text(content: str, tag: str, escaped_text: str, count: int 
     import re
     pattern = re.compile(rf"<{tag}(\s[^>]*?)?(?:/>|>(.*?)</{tag}>)", re.DOTALL)
 
-    def _sub(match: "re.Match[str]") -> str:
+    def _sub(match: re.Match[str]) -> str:
         attrs = (match.group(1) or "").rstrip("/").rstrip()
         return f"<{tag}{attrs}>{escaped_text}</{tag}>"
 
@@ -1516,7 +1622,7 @@ def _xml_replace_sum_after_det_code(content: str, escaped_text: str) -> str:
         re.DOTALL,
     )
 
-    def _sub(match: "re.Match[str]") -> str:
+    def _sub(match: re.Match[str]) -> str:
         attrs = (match.group(2) or "").rstrip("/").rstrip()
         return f"{match.group(1)}<Sum{attrs}>{escaped_text}</Sum>"
 
@@ -1810,7 +1916,8 @@ def run_convert_excel_to_xml(parent: tk.Misc | None = None, with_view_codes: boo
         return
 
     import re
-    from xml.sax.saxutils import escape as _xml_escape, quoteattr as _xml_quoteattr
+    from xml.sax.saxutils import escape as _xml_escape
+    from xml.sax.saxutils import quoteattr as _xml_quoteattr
 
     def _xml_text(value: object) -> str:
         """Экранирует спецсимволы XML (<, >, &) для текстовых узлов (CWE-91)."""

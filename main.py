@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 from multiprocessing import freeze_support
+
 from ui.app import IGKNameApp
 
 

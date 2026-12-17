@@ -1,13 +1,11 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import platform
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
-from typing import Callable
 
 from config import UI, VIEW_CHOICES
-from utils import install_global_paste_support
 from excel_module import (
     run_convert_excel_to_xml,
     run_delete_unlisted_pdfs,
@@ -18,10 +16,10 @@ from excel_module import (
     run_name_pick_folder_and_list,
     run_podryad_select_folder_and_list,
 )
-
 from igk_module import run_igk, run_igk_array, run_rename_files_cleanup
-from ui.widgets import ModernNeonCardButton, RoundedButton, build_dzo_rdo_table_section
 from ui.logo_data import LOGO_PNG_BASE64
+from ui.widgets import ModernNeonCardButton, RoundedButton, build_dzo_rdo_table_section
+from utils import install_global_paste_support
 
 # Столбцы раздела «РДО» с видом документа (общие для «Работа с одним пакетом» и ДЗО «Подряд/Соб. расходы/Прибыль»)
 RDO_COLUMNS_WITH_VIEW = (
@@ -45,8 +43,11 @@ class IGKNameApp:
         if platform.system() == "Windows":
             try:
                 import ctypes
+
                 hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4
+                )
             except Exception:
                 pass
 
@@ -63,7 +64,12 @@ class IGKNameApp:
         style.theme_use("clam")
         style.configure(".", background=UI["bg_main"], foreground=UI["text"])
         style.configure("TFrame", background=UI["bg_main"])
-        style.configure("Vertical.TScrollbar", background=UI["bg_main"], troughcolor=UI["card"], arrowcolor=UI["muted"])
+        style.configure(
+            "Vertical.TScrollbar",
+            background=UI["bg_main"],
+            troughcolor=UI["card"],
+            arrowcolor=UI["muted"],
+        )
 
     def _center_window(self) -> None:
         self.root.update_idletasks()
@@ -108,7 +114,9 @@ class IGKNameApp:
         # Логотип вместо значка ⚡ (в нём уже есть надпись «Ростелеком», поэтому отдельный текст убран).
         # Ссылка на PhotoImage хранится в self — иначе Tk удалит картинку сборщиком мусора.
         self._logo_image = tk.PhotoImage(data=LOGO_PNG_BASE64)
-        logo_icon = tk.Label(logo_frame, image=self._logo_image, bg=UI["bg_sidebar"], bd=0)
+        logo_icon = tk.Label(
+            logo_frame, image=self._logo_image, bg=UI["bg_sidebar"], bd=0
+        )
         logo_icon.pack()
 
         self.menu_buttons = []
@@ -116,12 +124,20 @@ class IGKNameApp:
         self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
         self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
 
-        footer_lbl = tk.Label(sidebar, text="Версия 5.0 (Light UI)", font=UI["font_footer"], bg=UI["bg_sidebar"], fg=UI["muted"])
+        footer_lbl = tk.Label(
+            sidebar,
+            text="Версия 5.1 (Light UI)",
+            font=UI["font_footer"],
+            bg=UI["bg_sidebar"],
+            fg=UI["muted"],
+        )
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
 
         # Main Content
         self.main_content = tk.Frame(self.root, bg=UI["bg_main"])
-        self.main_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=24, pady=24)
+        self.main_content.pack(
+            side=tk.LEFT, fill=tk.BOTH, expand=True, padx=24, pady=24
+        )
 
         self.pages = []
         self.page_single = tk.Frame(self.main_content, bg=UI["bg_main"])
@@ -150,7 +166,7 @@ class IGKNameApp:
             font=("Segoe UI", 9, "bold"),
             radius=16,
             pady=12,
-            margin_x=12,          # плашка активного пункта не доходит до краёв меню
+            margin_x=12,  # плашка активного пункта не доходит до краёв меню
             text_anchor="w",
             text_x=24,
         )
@@ -161,19 +177,33 @@ class IGKNameApp:
         for i, page in enumerate(self.pages):
             if i == index:
                 page.pack(fill=tk.BOTH, expand=True)
-                self.menu_buttons[i].config(bg=UI["accent_soft"], fg=UI["accent_primary"])
+                self.menu_buttons[i].config(
+                    bg=UI["accent_soft"], fg=UI["accent_primary"]
+                )
             else:
                 page.pack_forget()
                 self.menu_buttons[i].config(bg=UI["bg_sidebar"], fg=UI["muted"])
 
-    def _build_header_section(self, parent: tk.Widget, title: str, subtitle: str) -> None:
+    def _build_header_section(
+        self, parent: tk.Widget, title: str, subtitle: str
+    ) -> None:
         header = tk.Frame(parent, bg=UI["bg_main"])
         header.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(header, text=title, font=UI["font_title"], bg=UI["bg_main"], fg=UI["text"]).pack(anchor="w")
-        tk.Label(header, text=subtitle, font=UI["font_subtitle"], bg=UI["bg_main"], fg=UI["muted"]).pack(anchor="w", pady=(2, 0))
+        tk.Label(
+            header, text=title, font=UI["font_title"], bg=UI["bg_main"], fg=UI["text"]
+        ).pack(anchor="w")
+        tk.Label(
+            header,
+            text=subtitle,
+            font=UI["font_subtitle"],
+            bg=UI["bg_main"],
+            fg=UI["muted"],
+        ).pack(anchor="w", pady=(2, 0))
 
     def _build_single_page(self, parent: tk.Widget) -> None:
-        self._build_header_section(parent, "Формирование ПУД (ДОСПГФ)", "Выберите инструмент для запуска")
+        self._build_header_section(
+            parent, "Формирование ПУД (ДОСПГФ)", "Выберите инструмент для запуска"
+        )
 
         cards_frame = tk.Frame(parent, bg=UI["bg_main"])
         cards_frame.pack(fill=tk.X, pady=(8, 2))
@@ -201,7 +231,9 @@ class IGKNameApp:
         insert_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
 
         # Раздел «РДО» — такой же, как во вкладке «Подряд/Соб. расходы/Прибыль»
-        self.filename_tree = build_dzo_rdo_table_section(parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES)
+        self.filename_tree = build_dzo_rdo_table_section(
+            parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES
+        )
 
         ModernNeonCardButton(
             insert_frame,
@@ -214,7 +246,9 @@ class IGKNameApp:
         ).pack(fill=tk.X)
 
     def _build_array_page(self, parent: tk.Widget) -> None:
-        self._build_header_section(parent, "Пакетная обработка", "Автоматическая работа с массивами директорий")
+        self._build_header_section(
+            parent, "Пакетная обработка", "Автоматическая работа с массивами директорий"
+        )
 
         cards_frame = tk.Frame(parent, bg=UI["bg_main"])
         cards_frame.pack(fill=tk.X, pady=(8, 4))
@@ -224,7 +258,9 @@ class IGKNameApp:
             text="Пакетная вставка ИГК",
             subtitle="Массовая маркировка ПУД во всех папках и подпапках выбранного каталога",
             icon="🗂",
-            command=lambda: self._launch(lambda p: run_igk_array(p, rename_files=False)),
+            command=lambda: self._launch(
+                lambda p: run_igk_array(p, rename_files=False)
+            ),
         ).pack(fill=tk.X, pady=(0, 8))
 
         ModernNeonCardButton(
@@ -236,7 +272,11 @@ class IGKNameApp:
         ).pack(fill=tk.X, pady=(0, 8))
 
     def _build_dzo_page(self, parent: tk.Widget) -> None:
-        self._build_header_section(parent, "Работа с одним пакетом ДЗО", "Инструменты для обработки пакетов ДЗО")
+        self._build_header_section(
+            parent,
+            "Работа с одним пакетом ДЗО",
+            "Инструменты для обработки пакетов ДЗО",
+        )
 
         # Вкладки раздела ДЗО: «Подряд/Соб. расходы/Прибыль» и «ФОТ»
         tabs_bar = tk.Frame(parent, bg=UI["bg_main"])
@@ -251,7 +291,9 @@ class IGKNameApp:
 
         tab_podryad = tk.Frame(tabs_content, bg=UI["bg_main"])
         tab_fot = tk.Frame(tabs_content, bg=UI["bg_main"])
-        for index, (title, frame) in enumerate((("Подряд/Соб. расходы/Прибыль", tab_podryad), ("ФОТ", tab_fot))):
+        for index, (title, frame) in enumerate(
+            (("Подряд/Соб. расходы/Прибыль", tab_podryad), ("ФОТ", tab_fot))
+        ):
             btn = RoundedButton(
                 tabs_bar,
                 text=title,
@@ -277,13 +319,19 @@ class IGKNameApp:
         for i, frame in enumerate(self.dzo_tab_frames):
             if i == index:
                 frame.pack(fill=tk.BOTH, expand=True)
-                self.dzo_tab_buttons[i].config(bg=UI["accent_soft"], fg=UI["accent_primary"])
+                self.dzo_tab_buttons[i].config(
+                    bg=UI["accent_soft"], fg=UI["accent_primary"]
+                )
             else:
                 frame.pack_forget()
                 self.dzo_tab_buttons[i].config(bg=UI["bg_main"], fg=UI["muted"])
 
-    def _build_dzo_bottom_cards(self, parent: tk.Widget, tree_getter: Callable[[], ttk.Treeview],
-                                with_view: bool) -> None:
+    def _build_dzo_bottom_cards(
+        self,
+        parent: tk.Widget,
+        tree_getter: Callable[[], ttk.Treeview],
+        with_view: bool,
+    ) -> None:
         # Нижний блок кнопок закрепляем у нижнего края ДО таблицы, чтобы он
         # никогда не выходил за пределы окна (таблица занимает оставшееся место).
         bottom_cards = tk.Frame(parent, bg=UI["bg_main"])
@@ -296,7 +344,9 @@ class IGKNameApp:
             subtitle="Экспортировать сопоставленные данные в Excel",
             icon="📊",
             command=lambda: self._launch(
-                lambda p: run_dzo_insert_to_rdo(p, tree_getter(), with_view=with_view, create_copy=True)
+                lambda p: run_dzo_insert_to_rdo(
+                    p, tree_getter(), with_view=with_view, create_copy=True
+                )
             ),
         ).pack(fill=tk.X, pady=(0, 4))
 
@@ -306,7 +356,9 @@ class IGKNameApp:
             text="Конвертация excel в xml",
             subtitle="Преобразовать выбранный Excel файл в формат XML",
             icon="⚙",
-            command=lambda: self._launch(lambda p: run_convert_excel_to_xml(p, with_view_codes=with_view)),
+            command=lambda: self._launch(
+                lambda p: run_convert_excel_to_xml(p, with_view_codes=with_view)
+            ),
         ).pack(fill=tk.X, pady=(0, 4))
 
         # Кнопка 5: Удаление файлов PDF
@@ -345,13 +397,16 @@ class IGKNameApp:
         self._build_dzo_bottom_cards(parent, lambda: self.dzo_tree, with_view=False)
 
         # Раздел с названием "РДО" (Таблица)
-        self.dzo_tree = build_dzo_rdo_table_section(parent, (
-            ("col_b", "Номер", 90, "center"),
-            ("col_a", "Дата", 90, "center"),
-            ("col_d", "Сумма", 100, "e"),
-            ("col_m", "Сумма к оплате", 110, "e"),
-            ("filename", "Наименование файла", 320, "w"),
-        ))
+        self.dzo_tree = build_dzo_rdo_table_section(
+            parent,
+            (
+                ("col_b", "Номер", 90, "center"),
+                ("col_a", "Дата", 90, "center"),
+                ("col_d", "Сумма", 100, "e"),
+                ("col_m", "Сумма к оплате", 110, "e"),
+                ("filename", "Наименование файла", 320, "w"),
+            ),
+        )
 
     def _build_dzo_podryad_tab(self, parent: tk.Widget) -> None:
         top_cards = tk.Frame(parent, bg=UI["bg_main"])
@@ -396,7 +451,9 @@ class IGKNameApp:
         self._build_dzo_bottom_cards(parent, lambda: self.podryad_tree, with_view=True)
 
         # Раздел с названием "РДО" (Таблица)
-        self.podryad_tree = build_dzo_rdo_table_section(parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES)
+        self.podryad_tree = build_dzo_rdo_table_section(
+            parent, RDO_COLUMNS_WITH_VIEW, view_choices=VIEW_CHOICES
+        )
 
     def _commit_table_edits(self) -> None:
         """Применяет незавершённый ввод в ячейке таблицы «РДО» (если ячейка ещё в режиме редактирования)."""
