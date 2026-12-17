@@ -42,6 +42,7 @@ except ImportError:
 try:
     import pythoncom
     import win32com.client as win32
+    import win32timezone  # noqa: F401 - required for PyInstaller to bundle pywin32's timezone module
     HAS_WIN32 = True
 except ImportError:
     HAS_WIN32 = False
