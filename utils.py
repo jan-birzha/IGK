@@ -114,7 +114,13 @@ def bind_entry_paste_shortcuts(dialog: tk.Misc, entry: tk.Entry) -> None:
         return "break"
 
     def show_context_menu(event: tk.Event) -> None:
-        menu = tk.Menu(dialog, tearoff=0, bg=UI["card"], fg=UI["text"], activebackground=UI["accent_primary"])
+        menu = tk.Menu(
+            dialog,
+            tearoff=0,
+            bg=UI["card"],
+            fg=UI["text"],
+            activebackground=UI["accent_primary"],
+        )
         menu.add_command(label="Вставить", command=lambda: paste_from_clipboard(None))
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -137,6 +143,7 @@ def bind_entry_paste_shortcuts(dialog: tk.Misc, entry: tk.Entry) -> None:
 
 def bind_text_paste_shortcuts(dialog: tk.Misc, text_widget: tk.Text) -> None:
     """Аналог bind_entry_paste_shortcuts для многострочного поля tk.Text."""
+
     def paste_from_clipboard(_event: tk.Event | None = None) -> str:
         text_widget.focus_set()
         try:
@@ -151,7 +158,13 @@ def bind_text_paste_shortcuts(dialog: tk.Misc, text_widget: tk.Text) -> None:
         return "break"
 
     def show_context_menu(event: tk.Event) -> None:
-        menu = tk.Menu(dialog, tearoff=0, bg=UI["card"], fg=UI["text"], activebackground=UI["accent_primary"])
+        menu = tk.Menu(
+            dialog,
+            tearoff=0,
+            bg=UI["card"],
+            fg=UI["text"],
+            activebackground=UI["accent_primary"],
+        )
         menu.add_command(label="Вставить", command=lambda: paste_from_clipboard(None))
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -210,7 +223,9 @@ def install_global_paste_support(root: tk.Misc) -> None:
     root.bind_all("<Control-KeyPress>", on_ctrl_keypress, add="+")
 
 
-def collect_files_with_extensions_recursive(folder_path: str, extensions: set[str]) -> list[str]:
+def collect_files_with_extensions_recursive(
+    folder_path: str, extensions: set[str]
+) -> list[str]:
     matched: list[str] = []
     for current_dir, _sub_dirs, files in os.walk(folder_path):
         for file_name in files:

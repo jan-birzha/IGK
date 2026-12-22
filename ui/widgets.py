@@ -71,17 +71,26 @@ def build_filename_section(parent_frame: tk.Widget) -> tk.Listbox:
         bg=UI["bg_main"],
         fg=UI["muted"],
         wraplength=350,
-        justify=tk.LEFT
+        justify=tk.LEFT,
     ).pack(side=tk.LEFT, padx=(10, 0))
 
-    list_frame = tk.Frame(section, bg=UI["card"], highlightbackground=UI["border"], highlightthickness=1)
+    list_frame = tk.Frame(
+        section, bg=UI["card"], highlightbackground=UI["border"], highlightthickness=1
+    )
     list_frame.pack(fill=tk.BOTH, expand=True, pady=(6, 6))
 
     style = ttk.Style()
-    style.configure("Dark.Vertical.TScrollbar", troughcolor=UI["card"], background=UI["border"], bordercolor=UI["card"],
-                    arrowcolor=UI["text"])
+    style.configure(
+        "Dark.Vertical.TScrollbar",
+        troughcolor=UI["card"],
+        background=UI["border"],
+        bordercolor=UI["card"],
+        arrowcolor=UI["text"],
+    )
 
-    scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, style="Dark.Vertical.TScrollbar")
+    scrollbar = ttk.Scrollbar(
+        list_frame, orient=tk.VERTICAL, style="Dark.Vertical.TScrollbar"
+    )
     listbox = tk.Listbox(
         list_frame,
         selectmode=tk.EXTENDED,
@@ -116,7 +125,7 @@ def build_filename_section(parent_frame: tk.Widget) -> tk.Listbox:
         activebackground=UI["danger_hover"],
         activeforeground=UI["on_accent"],
         padx=10,
-        pady=2
+        pady=2,
     )
     del_btn.pack(side=tk.LEFT)
 
@@ -125,15 +134,15 @@ def build_filename_section(parent_frame: tk.Widget) -> tk.Listbox:
 
 class ModernNeonCardButton(tk.Canvas):
     def __init__(
-            self,
-            master,
-            text: str,
-            subtitle: str,
-            icon: str,
-            command: Callable[[], None],
-            width: int = 300,
-            title_font: tuple | None = None,
-            **kwargs,
+        self,
+        master,
+        text: str,
+        subtitle: str,
+        icon: str,
+        command: Callable[[], None],
+        width: int = 300,
+        title_font: tuple | None = None,
+        **kwargs,
     ):
         super().__init__(
             master,
@@ -162,14 +171,44 @@ class ModernNeonCardButton(tk.Canvas):
     def _draw(self, width: int) -> None:
         self._drawn_width = width
         self.delete("all")
-        self._border = self._create_rounded_rect(2, 2, width - 2, 74, radius=18, fill=UI["card"],
-                                                 outline=UI["border"], width=1)
-        self._icon_box = self._create_rounded_rect(16, 13, 62, 59, radius=14, fill=UI["accent_soft"], outline="", width=0)
+        self._border = self._create_rounded_rect(
+            2,
+            2,
+            width - 2,
+            74,
+            radius=18,
+            fill=UI["card"],
+            outline=UI["border"],
+            width=1,
+        )
+        self._icon_box = self._create_rounded_rect(
+            16, 13, 62, 59, radius=14, fill=UI["accent_soft"], outline="", width=0
+        )
 
-        self.create_text(39, 36, text=self._icon, anchor="center", font=("Segoe UI", 18), fill=UI["accent_primary"])
-        self._title_text = self.create_text(80, 24, text=self._text, anchor="w",
-                                            font=self._title_font or UI["font_card_title"], fill=UI["text"])
-        self.create_text(80, 48, text=self._subtitle, anchor="w", font=UI["font_card_desc"], fill=UI["muted"])
+        self.create_text(
+            39,
+            36,
+            text=self._icon,
+            anchor="center",
+            font=("Segoe UI", 18),
+            fill=UI["accent_primary"],
+        )
+        self._title_text = self.create_text(
+            80,
+            24,
+            text=self._text,
+            anchor="w",
+            font=self._title_font or UI["font_card_title"],
+            fill=UI["text"],
+        )
+        self.create_text(
+            80,
+            48,
+            text=self._subtitle,
+            anchor="w",
+            font=UI["font_card_desc"],
+            fill=UI["muted"],
+        )
 
     def _on_resize(self, event: tk.Event) -> None:
         if event.width > 20 and event.width != self._drawn_width:
@@ -177,14 +216,37 @@ class ModernNeonCardButton(tk.Canvas):
 
     def _create_rounded_rect(self, x1, y1, x2, y2, radius=6, **kwargs):
         coords = [
-            x1 + radius, y1, x2 - radius, y1, x2, y1, x2, y1 + radius,
-            x2, y2 - radius, x2, y2, x2 - radius, y2, x1 + radius, y2,
-            x1, y2, x1, y2 - radius, x1, y1 + radius, x1, y1,
+            x1 + radius,
+            y1,
+            x2 - radius,
+            y1,
+            x2,
+            y1,
+            x2,
+            y1 + radius,
+            x2,
+            y2 - radius,
+            x2,
+            y2,
+            x2 - radius,
+            y2,
+            x1 + radius,
+            y2,
+            x1,
+            y2,
+            x1,
+            y2 - radius,
+            x1,
+            y1 + radius,
+            x1,
+            y1,
         ]
         return self.create_polygon(coords, smooth=True, **kwargs)
 
     def _on_enter(self, _event=None) -> None:
-        self.itemconfig(self._border, fill=UI["card_hover"], outline=UI["accent_primary"], width=1)
+        self.itemconfig(
+            self._border, fill=UI["card_hover"], outline=UI["accent_primary"], width=1
+        )
 
     def _on_leave(self, _event=None) -> None:
         self.itemconfig(self._border, fill=UI["card"], outline=UI["border"], width=1)
@@ -195,13 +257,37 @@ class ModernNeonCardButton(tk.Canvas):
 
 # ── Скруглённые элементы (в Tk у стандартных кнопок и рамок скруглений нет — рисуем на Canvas) ──────────
 
-def _rounded_polygon(x1: float, y1: float, x2: float, y2: float, radius: float) -> list[float]:
+
+def _rounded_polygon(
+    x1: float, y1: float, x2: float, y2: float, radius: float
+) -> list[float]:
     """Точки многоугольника для tk.Canvas.create_polygon(..., smooth=True) — прямоугольник со скруглёнными углами."""
     r = max(0.0, min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
     return [
-        x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
-        x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
-        x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+        x1 + r,
+        y1,
+        x2 - r,
+        y1,
+        x2,
+        y1,
+        x2,
+        y1 + r,
+        x2,
+        y2 - r,
+        x2,
+        y2,
+        x2 - r,
+        y2,
+        x1 + r,
+        y2,
+        x1,
+        y2,
+        x1,
+        y2 - r,
+        x1,
+        y1 + r,
+        x1,
+        y1,
     ]
 
 
@@ -216,16 +302,39 @@ class RoundedButton(tk.Canvas):
       text_anchor="w"     — текст слева (иначе по центру), text_x — отступ текста от левого края холста.
     """
 
-    def __init__(self, master, text: str, command: Callable[[], None], bg: str, fg: str,
-                 hover_bg: str | None = None, hover_fg: str | None = None,
-                 font: tuple = ("Segoe UI", 9, "bold"), radius: int = 8, padx: int = 14, pady: int = 6,
-                 surround: str | None = None, margin_x: int = 0, text_anchor: str = "center",
-                 text_x: int = 20, cursor: str = "hand2", **kwargs):
+    def __init__(
+        self,
+        master,
+        text: str,
+        command: Callable[[], None],
+        bg: str,
+        fg: str,
+        hover_bg: str | None = None,
+        hover_fg: str | None = None,
+        font: tuple = ("Segoe UI", 9, "bold"),
+        radius: int = 8,
+        padx: int = 14,
+        pady: int = 6,
+        surround: str | None = None,
+        margin_x: int = 0,
+        text_anchor: str = "center",
+        text_x: int = 20,
+        cursor: str = "hand2",
+        **kwargs,
+    ):
         self._tkfont = tkfont.Font(master=master, font=font)
         width = self._tkfont.measure(text) + 2 * padx + 2 * margin_x
         height = self._tkfont.metrics("linespace") + 2 * pady
-        super().__init__(master, width=width, height=height, bg=surround or master.cget("bg"),
-                         highlightthickness=0, bd=0, cursor=cursor, **kwargs)
+        super().__init__(
+            master,
+            width=width,
+            height=height,
+            bg=surround or master.cget("bg"),
+            highlightthickness=0,
+            bd=0,
+            cursor=cursor,
+            **kwargs,
+        )
         self._text, self._command = text, command
         self._bg, self._fg = bg, fg
         self._hover_bg, self._hover_fg = hover_bg, hover_fg
@@ -255,17 +364,42 @@ class RoundedButton(tk.Canvas):
         h = self.winfo_height() if self.winfo_height() > 1 else self.winfo_reqheight()
         fill = self._hover_bg if (self._hover and self._hover_bg) else self._bg
         color = self._hover_fg if (self._hover and self._hover_fg) else self._fg
-        self.create_polygon(_rounded_polygon(self._margin_x + 1, 1, w - self._margin_x - 1, h - 1, self._radius),
-                            smooth=True, fill=fill, outline=fill)
+        self.create_polygon(
+            _rounded_polygon(
+                self._margin_x + 1, 1, w - self._margin_x - 1, h - 1, self._radius
+            ),
+            smooth=True,
+            fill=fill,
+            outline=fill,
+        )
         if self._text_anchor == "w":
-            self.create_text(self._text_x, h / 2, text=self._text, anchor="w", font=self._tkfont, fill=color)
+            self.create_text(
+                self._text_x,
+                h / 2,
+                text=self._text,
+                anchor="w",
+                font=self._tkfont,
+                fill=color,
+            )
         else:
-            self.create_text(w / 2, h / 2, text=self._text, anchor="center", font=self._tkfont, fill=color)
+            self.create_text(
+                w / 2,
+                h / 2,
+                text=self._text,
+                anchor="center",
+                font=self._tkfont,
+                fill=color,
+            )
 
     def configure(self, cnf=None, **kw):  # type: ignore[override]
         redraw = False
-        for key, attr in (("bg", "_bg"), ("background", "_bg"), ("fg", "_fg"), ("foreground", "_fg"),
-                          ("text", "_text")):
+        for key, attr in (
+            ("bg", "_bg"),
+            ("background", "_bg"),
+            ("fg", "_fg"),
+            ("foreground", "_fg"),
+            ("text", "_text"),
+        ):
             if key in kw:
                 setattr(self, attr, kw.pop(key))
                 redraw = True
@@ -283,24 +417,56 @@ class RoundedFrame(tk.Canvas):
     который отступает от краёв на inset пикселей, чтобы его прямые углы не выступали за скругление.
     """
 
-    def __init__(self, master, fill: str, border: str, surround: str, radius: int = 18, inset: int = 6,
-                 width: int = 200, height: int = 170, **kwargs):
-        super().__init__(master, bg=surround, highlightthickness=0, bd=0, width=width, height=height, **kwargs)
-        self._fill, self._border, self._radius, self._inset = fill, border, radius, inset
+    def __init__(
+        self,
+        master,
+        fill: str,
+        border: str,
+        surround: str,
+        radius: int = 18,
+        inset: int = 6,
+        width: int = 200,
+        height: int = 170,
+        **kwargs,
+    ):
+        super().__init__(
+            master,
+            bg=surround,
+            highlightthickness=0,
+            bd=0,
+            width=width,
+            height=height,
+            **kwargs,
+        )
+        self._fill, self._border, self._radius, self._inset = (
+            fill,
+            border,
+            radius,
+            inset,
+        )
         self.body = tk.Frame(self, bg=fill)
         self._window = self.create_window(inset, inset, window=self.body, anchor="nw")
         self.bind("<Configure>", self._on_resize)
 
     def _on_resize(self, event: tk.Event) -> None:
         self.delete("frame_bg")
-        self.create_polygon(_rounded_polygon(1, 1, event.width - 1, event.height - 1, self._radius),
-                            smooth=True, fill=self._fill, outline=self._border, tags="frame_bg")
+        self.create_polygon(
+            _rounded_polygon(1, 1, event.width - 1, event.height - 1, self._radius),
+            smooth=True,
+            fill=self._fill,
+            outline=self._border,
+            tags="frame_bg",
+        )
         self.tag_lower("frame_bg")
-        self.itemconfigure(self._window, width=max(1, event.width - 2 * self._inset),
-                           height=max(1, event.height - 2 * self._inset))
+        self.itemconfigure(
+            self._window,
+            width=max(1, event.width - 2 * self._inset),
+            height=max(1, event.height - 2 * self._inset),
+        )
 
 
 # ── Вспомогательные функции для Treeview в ДЗО ─────────────────────────────
+
 
 def _delete_selected_treeview_items(tree: ttk.Treeview) -> None:
     """Удаляет выделенные строки из Treeview."""
@@ -331,8 +497,10 @@ def _install_undo_history(tree: ttk.Treeview) -> None:
     state = {"depth": 0}
 
     def snapshot() -> tuple:
-        return tuple((item, tuple(str(tree.set(item, col)) for col in columns))
-                     for item in tree.get_children(""))
+        return tuple(
+            (item, tuple(str(tree.set(item, col)) for col in columns))
+            for item in tree.get_children("")
+        )
 
     @contextmanager
     def group():
@@ -372,6 +540,7 @@ def _install_undo_history(tree: ttk.Treeview) -> None:
 
 # ── Редактирование и сортировка ячеек Treeview ───────────────────────────
 
+
 def _parse_sort_number(text: str) -> float | None:
     cleaned = text.replace(" ", "").replace("\xa0", "").replace(",", ".")
     if not cleaned:
@@ -409,7 +578,10 @@ def _bind_treeview_sorting(tree: ttk.Treeview, headings: dict[str, str]) -> None
     def sort_by(column: str) -> None:
         descending = state["column"] == column and not state["descending"]
         items = list(tree.get_children(""))
-        items.sort(key=lambda item: _treeview_sort_key(tree.set(item, column)), reverse=descending)
+        items.sort(
+            key=lambda item: _treeview_sort_key(tree.set(item, column)),
+            reverse=descending,
+        )
         with _undo_group(tree):
             for index, item in enumerate(items):
                 tree.move(item, "", index)
@@ -435,13 +607,17 @@ _CTRL_MASK = 0x0004
 _SHIFT_MASK = 0x0001
 
 
-def _is_ctrl_shortcut(event: tk.Event, latin: tuple[str, ...], cyrillic: tuple[str, ...], win_keycode: int) -> bool:
+def _is_ctrl_shortcut(
+    event: tk.Event, latin: tuple[str, ...], cyrillic: tuple[str, ...], win_keycode: int
+) -> bool:
     """Ctrl + буква независимо от раскладки (латинская или русская)."""
     if not (event.state & _CTRL_MASK):
         return False
     if event.keysym in latin or event.keysym in cyrillic:
         return True
-    return platform.system() == "Windows" and getattr(event, "keycode", 0) == win_keycode
+    return (
+        platform.system() == "Windows" and getattr(event, "keycode", 0) == win_keycode
+    )
 
 
 def _is_copy_shortcut(event: tk.Event) -> bool:
@@ -458,6 +634,7 @@ def _is_undo_shortcut(event: tk.Event) -> bool:
 
 
 # ── Буфер обмена в формате Excel (текст с табуляцией между столбцами и переводом строки между строками) ──
+
 
 def _parse_clipboard_table(text: str) -> list[list[str]]:
     """
@@ -508,7 +685,11 @@ def _parse_clipboard_table(text: str) -> list[list[str]]:
         rows.append(row)
     width = max((len(r) for r in rows), default=0)
     # Ячейки таблицы однострочные — переносы и табуляции внутри ячеек заменяются пробелом
-    return [[cell.replace("\n", " ").replace("\t", " ") for cell in r] + [""] * (width - len(r)) for r in rows]
+    return [
+        [cell.replace("\n", " ").replace("\t", " ") for cell in r]
+        + [""] * (width - len(r))
+        for r in rows
+    ]
 
 
 def _format_clipboard_cell(value: str) -> str:
@@ -555,7 +736,9 @@ def _install_row_numbers(tree: ttk.Treeview) -> None:
     tree.renumber_rows = renumber  # type: ignore[attr-defined]
 
 
-def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tuple[str, ...]] | None = None) -> None:
+def _bind_treeview_cell_editing(
+    tree: ttk.Treeview, combo_values: dict[str, tuple[str, ...]] | None = None
+) -> None:
     """
     Работа с таблицей «РДО» по аналогии с Excel:
       * выделение ячеек: клик, протягивание мышью, Shift+клик, Shift+стрелки (диапазон);
@@ -577,12 +760,14 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
     columns = tuple(tree["columns"])
     last_col = len(columns) - 1
     state: dict = {
-        "item": None, "col": 0,          # активная ячейка (она же «якорь» диапазона)
-        "end": None,                     # подвижный угол диапазона: (item, col)
-        "rows": set(),                   # выделенные строки
-        "c1": 0, "c2": 0,                # выделенные столбцы (от c1 до c2)
+        "item": None,
+        "col": 0,  # активная ячейка (она же «якорь» диапазона)
+        "end": None,  # подвижный угол диапазона: (item, col)
+        "rows": set(),  # выделенные строки
+        "c1": 0,
+        "c2": 0,  # выделенные столбцы (от c1 до c2)
         "editor": None,
-        "drag": None,                    # текущее перетаскивание мышью
+        "drag": None,  # текущее перетаскивание мышью
         "pointer": (0, 0),
     }
 
@@ -595,11 +780,16 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         def forward(sequence: str):
             def handler(event: tk.Event):
                 try:
-                    tree.event_generate(sequence, x=frame.winfo_x() + event.x, y=frame.winfo_y() + event.y,
-                                        state=event.state)
+                    tree.event_generate(
+                        sequence,
+                        x=frame.winfo_x() + event.x,
+                        y=frame.winfo_y() + event.y,
+                        state=event.state,
+                    )
                 except tk.TclError:
                     pass
                 return "break"
+
             return handler
 
         for seq in ("<Button-1>", "<Double-Button-1>", "<ButtonRelease-1>"):
@@ -656,7 +846,7 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         widths = [int(tree.column(c, "width")) for c in columns]
         total = lead + sum(widths)
         offset = round(tree.xview()[0] * total)
-        return lead + sum(widths[:c1]) - offset, lead + sum(widths[:c2 + 1]) - offset
+        return lead + sum(widths[:c1]) - offset, lead + sum(widths[: c2 + 1]) - offset
 
     def refresh() -> None:
         rows = state["rows"]
@@ -694,7 +884,12 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             if box:
                 x, y, w, h = box
                 t = 2
-                rects += [(x, y, w, t), (x, y + h - t, w, t), (x, y, t, h), (x + w - t, y, t, h)]
+                rects += [
+                    (x, y, w, t),
+                    (x, y + h - t, w, t),
+                    (x, y, t, h),
+                    (x + w - t, y, t, h),
+                ]
         place_rects(rects)
 
     def poll() -> None:
@@ -716,7 +911,9 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         rows = state["rows"]
         return [item for item in tree.get_children("") if item in rows]
 
-    def apply_selection(rows: list[str], anchor: tuple[str, int], end: tuple[str, int], c1: int, c2: int) -> None:
+    def apply_selection(
+        rows: list[str], anchor: tuple[str, int], end: tuple[str, int], c1: int, c2: int
+    ) -> None:
         state["rows"] = set(rows)
         state["item"], state["col"] = anchor
         state["end"] = end
@@ -729,17 +926,26 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
     def rows_between(a_item: str, b_item: str) -> list[str]:
         items = tree.get_children("")
         ia, ib = tree.index(a_item), tree.index(b_item)
-        return list(items[min(ia, ib):max(ia, ib) + 1])
+        return list(items[min(ia, ib) : max(ia, ib) + 1])
 
     def select_cell(item: str, col: int) -> None:
         apply_selection([item], (item, col), (item, col), col, col)
 
-    def select_range(anchor_item: str, anchor_col: int, end_item: str, end_col: int) -> None:
-        apply_selection(rows_between(anchor_item, end_item), (anchor_item, anchor_col), (end_item, end_col),
-                        anchor_col, end_col)
+    def select_range(
+        anchor_item: str, anchor_col: int, end_item: str, end_col: int
+    ) -> None:
+        apply_selection(
+            rows_between(anchor_item, end_item),
+            (anchor_item, anchor_col),
+            (end_item, end_col),
+            anchor_col,
+            end_col,
+        )
 
     def select_full_rows(rows: list[str], anchor_item: str, end_item: str) -> None:
-        apply_selection(rows, (anchor_item, state["col"]), (end_item, state["col"]), 0, last_col)
+        apply_selection(
+            rows, (anchor_item, state["col"]), (end_item, state["col"]), 0, last_col
+        )
 
     def ensure_column_visible(col: int) -> None:
         lead = _treeview_lead_width(tree)
@@ -805,18 +1011,21 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             if state["editor"] is not editor:
                 return
             try:
-                focused = editor.focus_get()
-            except KeyError:
-                return  # фокус во всплывающем списке Combobox
+                focused_path = str(editor.tk.call("focus"))
             except tk.TclError:
-                focused = None
-            if focused is editor:
-                return
+                focused_path = ""
+            editor_path = str(editor)
+            if focused_path == editor_path or focused_path.startswith(
+                editor_path + ".popdown"
+            ):
+                return  # фокус в редакторе или в его выпадающем списке
             close_editor(True, refocus=False)
 
         editor.after(30, check)
 
-    def begin_edit(item: str, col: int, initial: str | None = None, open_list: bool = False) -> None:
+    def begin_edit(
+        item: str, col: int, initial: str | None = None, open_list: bool = False
+    ) -> None:
         close_editor(True)
         box = cell_bbox(item, col)
         if not box:
@@ -826,13 +1035,26 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         values = combo_values.get(column_id)
 
         if values:
-            editor: tk.Widget = ttk.Combobox(tree, values=list(values), style="RDO.TCombobox",
-                                             font=("Segoe UI", 9), justify=tk.CENTER)
+            editor: tk.Widget = ttk.Combobox(
+                tree,
+                values=list(values),
+                style="RDO.TCombobox",
+                font=("Segoe UI", 9),
+                justify=tk.CENTER,
+            )
         else:
-            editor = tk.Entry(tree, font=("Segoe UI", 9), bg=UI["card"], fg=UI["text"],
-                              insertbackground=UI["text"], relief=tk.FLAT, justify=tk.CENTER,
-                              highlightthickness=1, highlightcolor=UI["accent_primary"],
-                              highlightbackground=UI["accent_primary"])
+            editor = tk.Entry(
+                tree,
+                font=("Segoe UI", 9),
+                bg=UI["card"],
+                fg=UI["text"],
+                insertbackground=UI["text"],
+                relief=tk.FLAT,
+                justify=tk.CENTER,
+                highlightthickness=1,
+                highlightcolor=UI["accent_primary"],
+                highlightbackground=UI["accent_primary"],
+            )
         editor.item_id = item
         editor.column_id = column_id
         if initial is None:
@@ -864,10 +1086,14 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         editor.bind("<Escape>", lambda _e: (close_editor(False), "break")[1])
         editor.bind("<FocusOut>", lambda _e: on_editor_focus_out(editor))
         if values:
-            editor.bind("<<ComboboxSelected>>", lambda _e: editor.after_idle(lambda: close_editor(True)))
+            editor.bind(
+                "<<ComboboxSelected>>",
+                lambda _e: editor.after_idle(lambda: close_editor(True)),
+            )
         state["editor"] = editor
 
         if values and open_list:
+
             def post_list() -> None:
                 if state["editor"] is editor:
                     try:
@@ -933,7 +1159,9 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         if y is None:
             hide_drop_line()
             return
-        drop_line.place(x=0, y=max(0, y - 1), width=max(1, tree.winfo_width()), height=3)
+        drop_line.place(
+            x=0, y=max(0, y - 1), width=max(1, tree.winfo_width()), height=3
+        )
         drop_line.lift()
 
     def move_rows(moving: list[str], gap: int) -> None:
@@ -1035,8 +1263,16 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
                 else:
                     select_full_rows([item], item, item)
                     moving, collapse = [item], None
-                start_drag({"mode": "rows", "moving": moving, "collapse": collapse,
-                            "x0": event.x, "y0": event.y, "active": False})
+                start_drag(
+                    {
+                        "mode": "rows",
+                        "moving": moving,
+                        "collapse": collapse,
+                        "x0": event.x,
+                        "y0": event.y,
+                        "active": False,
+                    }
+                )
             tree.after_idle(refresh)
             return "break"
 
@@ -1110,8 +1346,11 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
                 return "break"
             if event.state & _SHIFT_MASK:
                 # Shift+стрелки — расширение диапазона от активной ячейки
-                end_item, end_col = state["end"] if state["end"] and tree.exists(state["end"][0]) \
+                end_item, end_col = (
+                    state["end"]
+                    if state["end"] and tree.exists(state["end"][0])
                     else (state["item"], state["col"])
+                )
                 index = max(0, min(len(items) - 1, tree.index(end_item) + d_row))
                 col = max(0, min(last_col, end_col + d_col))
                 select_range(state["item"], state["col"], items[index], col)
@@ -1164,8 +1403,13 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
         if not rows:
             return
         c1, c2 = state["c1"], state["c2"]
-        lines = ["\t".join(_format_clipboard_cell(str(tree.set(item, columns[c]))) for c in range(c1, c2 + 1))
-                 for item in rows]
+        lines = [
+            "\t".join(
+                _format_clipboard_cell(str(tree.set(item, columns[c])))
+                for c in range(c1, c2 + 1)
+            )
+            for item in rows
+        ]
         tree.clipboard_clear()
         tree.clipboard_append("\n".join(lines))
 
@@ -1203,8 +1447,10 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             start = items.index(rows[0]) if rows and rows[0] in items else 0
             while len(items) < start + h:
                 items.append(tree.insert("", tk.END, values=[""] * len(columns)))
-            area_rows = items[start:start + h]
-            area_c2 = min(last_col, c1 + w - 1)  # лишние столбцы за пределами таблицы отбрасываются
+            area_rows = items[start : start + h]
+            area_c2 = min(
+                last_col, c1 + w - 1
+            )  # лишние столбцы за пределами таблицы отбрасываются
             for ri, item in enumerate(area_rows):
                 for ci in range(area_c2 - c1 + 1):
                     cells.append((item, c1 + ci, data[ri][ci]))
@@ -1213,7 +1459,13 @@ def _bind_treeview_cell_editing(tree: ttk.Treeview, combo_values: dict[str, tupl
             tree.set(item, columns[c], value)
         renumber()
         if area_rows:
-            apply_selection(list(area_rows), (area_rows[0], c1), (area_rows[-1], area_c2), c1, area_c2)
+            apply_selection(
+                list(area_rows),
+                (area_rows[0], c1),
+                (area_rows[-1], area_c2),
+                c1,
+                area_c2,
+            )
             tree.see(area_rows[-1])
             tree.see(area_rows[0])
 
@@ -1293,9 +1545,11 @@ def _add_empty_treeview_row(tree: ttk.Treeview) -> None:
 
 # ── Видимые границы строк и столбцов таблицы РДО ─────────────────────────
 
+
 def _centered_row_height(font_spec: tuple) -> int:
     """Высота строки: высота шрифта + равные отступы сверху и снизу (чётное число)."""
     import tkinter.font as tkfont
+
     linespace = tkfont.Font(font=font_spec).metrics("linespace")
     height = max(24, linespace + 10)
     return height + (height % 2)
@@ -1319,11 +1573,16 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
         def forward(sequence: str):
             def handler(event: tk.Event):
                 try:
-                    tree.event_generate(sequence, x=line.winfo_x() + event.x, y=line.winfo_y() + event.y,
-                                        state=event.state)
+                    tree.event_generate(
+                        sequence,
+                        x=line.winfo_x() + event.x,
+                        y=line.winfo_y() + event.y,
+                        state=event.state,
+                    )
                 except tk.TclError:
                     pass
                 return "break"
+
             return handler
 
         for seq in ("<Button-1>", "<Double-Button-1>", "<ButtonRelease-1>"):
@@ -1336,7 +1595,9 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
                 return y
         return 24
 
-    def place_lines(pool: list[tk.Frame], coords: list[tuple[int, int, int, int]]) -> None:
+    def place_lines(
+        pool: list[tk.Frame], coords: list[tuple[int, int, int, int]]
+    ) -> None:
         while len(pool) < len(coords):
             pool.append(make_line())
         for index, line in enumerate(pool):
@@ -1353,12 +1614,16 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
         top = heading_height()
         _items = tree.get_children("")
         if _items:
-            _box = tree.bbox(_items[min(len(_items) - 1, round(tree.yview()[0] * len(_items)))])
+            _box = tree.bbox(
+                _items[min(len(_items) - 1, round(tree.yview()[0] * len(_items)))]
+            )
             if _box:
                 top = _box[1]
         columns = tree["columns"]
         lead = _treeview_lead_width(tree)
-        widths = ([lead] if lead else []) + [int(tree.column(col, "width")) for col in columns]
+        widths = ([lead] if lead else []) + [
+            int(tree.column(col, "width")) for col in columns
+        ]
         total = sum(widths)
         offset = round(tree.xview()[0] * total)
         line_width = max(1, min(total - offset, width))
@@ -1373,7 +1638,11 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
 
         items = tree.get_children("")
         horizontal: list[tuple[int, int, int, int]] = []
-        first_box = tree.bbox(items[min(len(items) - 1, round(tree.yview()[0] * len(items)))]) if items else None
+        first_box = (
+            tree.bbox(items[min(len(items) - 1, round(tree.yview()[0] * len(items)))])
+            if items
+            else None
+        )
         if first_box:
             # Линии строго по фактическим границам строк (bbox), поэтому текст
             # всегда оказывается посередине между линиями.
@@ -1394,8 +1663,11 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
     def poll() -> None:
         try:
             signature = (
-                tree.winfo_width(), tree.winfo_height(), len(tree.get_children("")),
-                tree.yview(), tree.xview(),
+                tree.winfo_width(),
+                tree.winfo_height(),
+                len(tree.get_children("")),
+                tree.yview(),
+                tree.xview(),
                 tuple(int(tree.column(col, "width")) for col in tree["columns"]),
                 _treeview_lead_width(tree),
             )
@@ -1414,10 +1686,11 @@ def _install_treeview_grid(tree: ttk.Treeview, color: str) -> None:
 
 # ── Обновленный раздел РДО с тёмной темой и управлением ──────────────────────
 
+
 def build_dzo_rdo_table_section(
-        parent_frame: tk.Widget,
-        columns: tuple[tuple[str, str, int, str], ...],
-        view_choices: tuple[str, ...] | None = None,
+    parent_frame: tk.Widget,
+    columns: tuple[tuple[str, str, int, str], ...],
+    view_choices: tuple[str, ...] | None = None,
 ) -> ttk.Treeview:
     """
     Создает раздел 'РДО' с тёмной стилизацией таблицы, перетаскиванием строк
@@ -1448,16 +1721,16 @@ def build_dzo_rdo_table_section(
     tk.Label(
         header_row,
         text="Ячейки выделяются мышью или Shift+стрелками (диапазон). Номер строки («№») выделяет строку "
-             "(Shift/Ctrl — несколько); выделенные строки перетаскиваются мышью за «№». "
-             "Ctrl+C / Ctrl+V (в т.ч. из Excel) — копировать / вставить область. "
-             "Delete — очистить текст в выделенных ячейках; строки удаляет кнопка «Удалить выбранное». "
-             "Двойной клик, F2 или ввод текста — редактировать, Enter — завершить. Клик по заголовку — сортировка. "
-             "Ctrl+Z (Ctrl+Я) — отменить действие.",
+        "(Shift/Ctrl — несколько); выделенные строки перетаскиваются мышью за «№». "
+        "Ctrl+C / Ctrl+V (в т.ч. из Excel) — копировать / вставить область. "
+        "Delete — очистить текст в выделенных ячейках; строки удаляет кнопка «Удалить выбранное». "
+        "Двойной клик, F2 или ввод текста — редактировать, Enter — завершить. Клик по заголовку — сортировка. "
+        "Ctrl+Z (Ctrl+Я) — отменить действие.",
         font=UI["font_footer"],
         bg=UI["bg_main"],
         fg=UI["muted"],
         wraplength=760,
-        justify=tk.LEFT
+        justify=tk.LEFT,
     ).pack(side=tk.LEFT, padx=(10, 0))
 
     # Стилизация Treeview под светлую тему
@@ -1475,15 +1748,24 @@ def build_dzo_rdo_table_section(
         indent=0,  # строки плоские (без вложенности) — номера в столбце «№» без отступа
     )
     # Без индикатора раскрытия (вложенных строк в таблице нет) — номер в столбце «№» стоит по центру
-    style.layout("DZO.Treeview.Item", [
-        ("Treeitem.padding", {"sticky": "nswe", "children": [
-            ("Treeitem.text", {"sticky": ""}),
-        ]}),
-    ])
+    style.layout(
+        "DZO.Treeview.Item",
+        [
+            (
+                "Treeitem.padding",
+                {
+                    "sticky": "nswe",
+                    "children": [
+                        ("Treeitem.text", {"sticky": ""}),
+                    ],
+                },
+            ),
+        ],
+    )
     style.map(
         "DZO.Treeview",
         background=[("selected", UI["sel"])],
-        foreground=[("selected", UI["text"])]
+        foreground=[("selected", UI["text"])],
     )
     style.configure(
         "DZO.Treeview.Heading",
@@ -1491,7 +1773,7 @@ def build_dzo_rdo_table_section(
         foreground=UI["text"],
         relief="flat",  # у темы default рамка заголовка не красится — плоский вид без чёрных линий
         borderwidth=0,
-        font=("Segoe UI", 9, "bold")
+        font=("Segoe UI", 9, "bold"),
     )
     style.map("DZO.Treeview.Heading", background=[("active", UI["card_hover"])])
     style.configure(
@@ -1505,23 +1787,45 @@ def build_dzo_rdo_table_section(
         selectbackground=UI["accent_primary"],
         selectforeground="#ffffff",
     )
-    style.map("RDO.TCombobox", fieldbackground=[("readonly", UI["card"])],
-              foreground=[("readonly", UI["text"])])
+    style.map(
+        "RDO.TCombobox",
+        fieldbackground=[("readonly", UI["card"])],
+        foreground=[("readonly", UI["text"])],
+    )
     # Цвета выпадающего списка Combobox (он создаётся самим Tk)
     parent_frame.option_add("*TCombobox*Listbox.background", UI["card"])
     parent_frame.option_add("*TCombobox*Listbox.foreground", UI["text"])
     parent_frame.option_add("*TCombobox*Listbox.selectBackground", UI["accent_primary"])
     parent_frame.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
     parent_frame.option_add("*TCombobox*Listbox.font", ("Segoe UI", 9))
-    style.configure("Dark.Horizontal.TScrollbar", troughcolor=UI["card"], background=UI["border"],
-                    bordercolor=UI["card"], arrowcolor=UI["text"],
-                    lightcolor=UI["border"], darkcolor=UI["border"])
-    style.configure("Dark.Vertical.TScrollbar", troughcolor=UI["card"], background=UI["border"],
-                    bordercolor=UI["card"], arrowcolor=UI["text"],
-                    lightcolor=UI["border"], darkcolor=UI["border"])
+    style.configure(
+        "Dark.Horizontal.TScrollbar",
+        troughcolor=UI["card"],
+        background=UI["border"],
+        bordercolor=UI["card"],
+        arrowcolor=UI["text"],
+        lightcolor=UI["border"],
+        darkcolor=UI["border"],
+    )
+    style.configure(
+        "Dark.Vertical.TScrollbar",
+        troughcolor=UI["card"],
+        background=UI["border"],
+        bordercolor=UI["card"],
+        arrowcolor=UI["text"],
+        lightcolor=UI["border"],
+        darkcolor=UI["border"],
+    )
 
     # Скруглённая рамка таблицы: сама таблица и полосы прокрутки лежат внутри table_frame (= rounded.body)
-    rounded = RoundedFrame(section, fill=UI["card"], border=UI["border"], surround=UI["bg_main"], radius=18, inset=6)
+    rounded = RoundedFrame(
+        section,
+        fill=UI["card"],
+        border=UI["border"],
+        surround=UI["bg_main"],
+        radius=18,
+        inset=6,
+    )
     rounded.pack(fill=tk.BOTH, expand=True)
     table_frame = rounded.body
 
@@ -1534,7 +1838,7 @@ def build_dzo_rdo_table_section(
         show="tree headings",
         selectmode="extended",
         style="DZO.Treeview",
-        height=5
+        height=5,
     )
 
     # Столбец «№» (#0) — номера строк: за него строки выделяются целиком и перетаскиваются
@@ -1549,13 +1853,27 @@ def build_dzo_rdo_table_section(
         is_filename = col_id == "filename"
         # Текст во всех ячейках выровнен по центру (по горизонтали); по вертикали
         # Treeview центрирует текст в строке сам (rowheight задан в стиле).
-        tree.column(col_id, width=width, minwidth=160 if is_filename else 40, anchor="center",
-                    stretch=is_filename)
+        tree.column(
+            col_id,
+            width=width,
+            minwidth=160 if is_filename else 40,
+            anchor="center",
+            stretch=is_filename,
+        )
         headings[col_id] = title
 
-    scrollbar = ttk.Scrollbar(table_frame, orient=tk.VERTICAL, style="Dark.Vertical.TScrollbar", command=tree.yview)
-    x_scrollbar = ttk.Scrollbar(table_frame, orient=tk.HORIZONTAL, style="Dark.Horizontal.TScrollbar",
-                                command=tree.xview)
+    scrollbar = ttk.Scrollbar(
+        table_frame,
+        orient=tk.VERTICAL,
+        style="Dark.Vertical.TScrollbar",
+        command=tree.yview,
+    )
+    x_scrollbar = ttk.Scrollbar(
+        table_frame,
+        orient=tk.HORIZONTAL,
+        style="Dark.Horizontal.TScrollbar",
+        command=tree.xview,
+    )
     tree.configure(yscrollcommand=scrollbar.set, xscrollcommand=x_scrollbar.set)
 
     x_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
@@ -1567,7 +1885,9 @@ def build_dzo_rdo_table_section(
     _install_undo_history(tree)
     _bind_treeview_sorting(tree, headings)
     _install_row_numbers(tree)
-    combo_values = {"view": tuple(view_choices)} if view_choices and "view" in column_ids else {}
+    combo_values = (
+        {"view": tuple(view_choices)} if view_choices and "view" in column_ids else {}
+    )
     _bind_treeview_cell_editing(tree, combo_values)
     _install_treeview_grid(tree, UI["border"])
 
