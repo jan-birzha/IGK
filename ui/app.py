@@ -104,11 +104,22 @@ class IGKNameApp:
 
     def _build_ui(self) -> None:
         # Sidebar
-        sidebar = tk.Frame(self.root, bg=UI["bg_sidebar"], width=240)
-        sidebar.pack(side=tk.LEFT, fill=tk.Y)
-        sidebar.pack_propagate(False)
+        self._sidebar_width = 240
+        self._sidebar_collapsed_width = 52
+        self._sidebar_collapsed = False
 
-        logo_frame = tk.Frame(sidebar, bg=UI["bg_sidebar"])
+        self.sidebar = tk.Frame(
+            self.root, bg=UI["bg_sidebar"], width=self._sidebar_width
+        )
+        self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        self.sidebar.pack_propagate(False)
+
+        # Всё содержимое меню (кроме кнопки сворачивания) — в отдельном контейнере,
+        # чтобы сворачивать/разворачивать панель одним pack_forget()/pack().
+        self._sidebar_body = tk.Frame(self.sidebar, bg=UI["bg_sidebar"])
+        self._sidebar_body.pack(fill=tk.BOTH, expand=True)
+
+        logo_frame = tk.Frame(self._sidebar_body, bg=UI["bg_sidebar"])
         logo_frame.pack(pady=(32, 24))
 
         # Логотип вместо значка ⚡ (в нём уже есть надпись «Ростелеком», поэтому отдельный текст убран).
@@ -120,18 +131,40 @@ class IGKNameApp:
         logo_icon.pack()
 
         self.menu_buttons = []
-        self._create_sidebar_btn(sidebar, "Работа с одним пакетом", 0, pady=(10, 4))
-        self._create_sidebar_btn(sidebar, "Работа с массивом пакетов", 1, pady=4)
-        self._create_sidebar_btn(sidebar, "Работа с одним пакетом ДЗО", 2, pady=4)
+        self._create_sidebar_btn(
+            self._sidebar_body, "Работа с одним пакетом", 0, pady=(10, 4)
+        )
+        self._create_sidebar_btn(
+            self._sidebar_body, "Работа с массивом пакетов", 1, pady=4
+        )
+        self._create_sidebar_btn(
+            self._sidebar_body, "Работа с одним пакетом ДЗО", 2, pady=4
+        )
 
         footer_lbl = tk.Label(
-            sidebar,
+            self._sidebar_body,
             text="Версия 5.1 (Light UI)",
             font=UI["font_footer"],
             bg=UI["bg_sidebar"],
             fg=UI["muted"],
         )
         footer_lbl.pack(side=tk.BOTTOM, pady=20)
+
+        # Кнопка сворачивания/разворачивания панели — в правом верхнем углу рядом с логотипом
+        self._sidebar_toggle_btn = RoundedButton(
+            self.sidebar,
+            text="◀",
+            command=self._toggle_sidebar,
+            bg=UI["accent_primary"],
+            fg=UI["on_accent"],
+            hover_bg=UI["accent_hover"],
+            hover_fg=UI["on_accent"],
+            font=("Segoe UI", 10, "bold"),
+            radius=10,
+            padx=9,
+            pady=5,
+        )
+        self._sidebar_toggle_btn.place(relx=1.0, x=-10, y=12, anchor="ne")
 
         # Main Content
         self.main_content = tk.Frame(self.root, bg=UI["bg_main"])
@@ -172,6 +205,18 @@ class IGKNameApp:
         )
         btn.pack(fill=tk.X, **kwargs)
         self.menu_buttons.append(btn)
+
+    def _toggle_sidebar(self) -> None:
+        """Сворачивает/разворачивает левую панель с логотипом и меню разделов."""
+        self._sidebar_collapsed = not self._sidebar_collapsed
+        if self._sidebar_collapsed:
+            self._sidebar_body.pack_forget()
+            self.sidebar.configure(width=self._sidebar_collapsed_width)
+            self._sidebar_toggle_btn.config(text="▶")
+        else:
+            self._sidebar_body.pack(fill=tk.BOTH, expand=True)
+            self.sidebar.configure(width=self._sidebar_width)
+            self._sidebar_toggle_btn.config(text="◀")
 
     def _show_page(self, index: int) -> None:
         for i, page in enumerate(self.pages):
